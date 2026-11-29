@@ -31,6 +31,7 @@
                 <a href="#phrases">phrases — relations</a>
                 <a href="#subject">subject — sujet</a>
                 <a href="#verbe">verbe — prédicat</a>
+                <a href="#complements-projection">complements — projection</a>
                 <a href="#complements">Complement — compléments ordonnés</a>
                 <a href="#primitives">primitive_values — valeurs</a>
                 <a href="#arguments">fact_arguments — index des faits</a>
@@ -98,7 +99,7 @@
 
             <section aria-labelledby="subject">
                 <h3 id="subject">subject — extraire le premier élément d’un fait</h3>
-                <p>Le langage sépare <code>ExpressionBoolean</code> (conditions logiques, prédicats et comparaisons) et <code>ExpressionValue</code> (actuellement <code>subject</code> et <code>verbe</code>, puis les futurs calculs). <code>Expression</code> est leur union. Les opérateurs logiques et les conditions de requête exigent une expression booléenne : une projection doit être comparée avec <code>eq</code>, par exemple <code>eq(subject(...), true)</code>. Les moteurs refusent aussi les mélanges dans les tuples bruts.</p>
+                <p>Le langage sépare <code>ExpressionBoolean</code> (conditions logiques, prédicats et comparaisons) et <code>ExpressionValue</code> (actuellement <code>subject</code>, <code>verbe</code> et <code>complements</code>, puis les futurs calculs). <code>Expression</code> est leur union. Les opérateurs logiques et les conditions de requête exigent une expression booléenne : une projection doit être comparée avec <code>eq</code>, par exemple <code>eq(subject(...), true)</code>. Les moteurs refusent aussi les mélanges dans les tuples bruts.</p>
                 <p><code>subject(expression)</code> construit <code>["subject", expression]</code>. Dans une requête, il extrait l’élément d’indice 1 d’une phrase ou d’une composition, y compris depuis une variable <code>Phrase</code> ou <code>Composition</code>. Les types et valeurs sont conservés ; un sujet absent ou un autre type d’expression donne <code>undefined</code>. Le fait inspecté n’est pas affirmé par cette extraction.</p>
                 <pre><code>query(select({c:"Composition", ref:"Ref"}, and(
     contient(variable("c"), "voiture"),
@@ -114,6 +115,16 @@
                 <pre><code>query(select({ p: "Phrase" },
     contient(verbe(variable("p")), "croie")
 ));</code></pre>
+            </section>
+
+            <section aria-labelledby="complements-projection">
+                <h3 id="complements-projection">complements — extraire la liste des compléments</h3>
+                <p><code>complements(expression)</code> construit <code>["complements", expression]</code>, une <code>ExpressionValue</code>. Il extrait les éléments de la phrase à partir de l’indice 3, également depuis une variable <code>Phrase</code>. L’ordre, les doublons, les couples prépositionnels et les types sont conservés. Une phrase sans complément donne <code>[]</code> ; un autre opérande donne <code>undefined</code>. La projection n’affirme aucun fait et ne crée aucune table.</p>
+                <p><code>contient(complements(unePhrase), rapport)</code> cherche un élément direct ; <code>contient(complements(unePhrase), ["à", destinataire])</code> cherche le couple complet. Un destinataire présent seulement dans un couple ne correspond pas à une recherche directe. Les chaînes restent interdites comme compléments et les mots de liaison restent contrôlés dans le lexique. Les phrases imbriquées et règles citées conservent leur contexte.</p>
+                <pre><code>print(query(select({ p: "Phrase", destinataire: "Ref" },
+    contient(complements(variable("p")), ["à", variable("destinataire")])
+)));</code></pre>
+                <p><code>eq</code> permet aussi de comparer la projection à une variable de type <code>complements</code>. Cette valeur ne s’utilise pas directement comme condition booléenne.</p>
             </section>
 
             <section aria-labelledby="lexiques">

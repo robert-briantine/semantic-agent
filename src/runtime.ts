@@ -75,7 +75,7 @@ export function getRefs(x:unknown,set:Set<Ref>,visited=new WeakSet<object>()):vo
 type Scope = Map<string,{value:string; type:keyof VariableTypes; phraseId?:string}>;
 // Les tuples de deux éléments représentant une expression restent des éléments nus.
 function isKeywordComplement(value:unknown):value is [string, unknown] {
-    return Array.isArray(value) && value.length===2 && typeof value[0]==='string' && !['var','not','and','or','subject','verbe'].includes(value[0]);
+    return Array.isArray(value) && value.length===2 && typeof value[0]==='string' && !['var','not','and','or','subject','verbe','complements'].includes(value[0]);
 }
 type Primitive = string | number | boolean;
 function getPrimitives(x:unknown, values=new Set<Primitive>(), visited=new WeakSet<object>()):Set<Primitive> {
@@ -96,6 +96,7 @@ function getPrimitives(x:unknown, values=new Set<Primitive>(), visited=new WeakS
             case 'composition':visit(x[1]);visit(x[3]);break;
             case 'phrase':visit(x[1]);for(const complement of x.slice(3))visit(complement);break;
             case 'contient':
+                if(Array.isArray(x[1])&&x[1][0]==='complements') {visit(x[1]);visit(x[2]);break;}
                 if(Array.isArray(x[1])&&(x[1][0]==='composition'||x[1][0]==='verbe')) {visit(x[1]);break;}
                 if(!(Array.isArray(x[1])&&x[1][0]==='var'&&x[1].length===2))for(const complement of x[1] as unknown[])visit(complement);
                 if(typeof x[2]!=='string')visit(x[2]);break;
@@ -137,9 +138,15 @@ class Compiler {
         if(Array.isArray(x)) {
             if(x[0]==='composition'&&x.length===4&&x[3]===undefined)x=x.slice(0,3);
             if(x[0]==='var'&&x.length===2&&s.has(x[1])) return s.get(x[1])!.value;
-            if((x[0]==='subject'||x[0]==='verbe')&&x.length===2) {
+            if((x[0]==='subject'||x[0]==='verbe'||x[0]==='complements')&&x.length===2) {
                 const target=this.term(x[1],s,projectValues);
                 if(!projectValues)return `json_array(json(${this.param(x[0])}),json(${target}))`;
+                if(x[0]==='complements') {
+                    const a='p'+this.serial++;
+                    return `CASE WHEN json_extract(${target},'$[0]')='phrase' AND json_array_length(${target})>=3 THEN
+                        (SELECT json_group_array(json((${target} -> ('$[' || ${a}.key || ']'))) ORDER BY ${a}.key)
+                        FROM json_each(${target}) ${a} WHERE ${a}.key>=3) ELSE ${this.param(undefined)} END`;
+                }
                 const kinds=x[0]==='subject'?"IN ('phrase','composition')":"='phrase'";
                 const index=x[0]==='subject'?1:2;
                 return `COALESCE(CASE WHEN json_extract(${target},'$[0]') ${kinds} THEN (${target} -> '$[${index}]') END,${this.param(undefined)})`;
@@ -194,7 +201,8 @@ class Compiler {
                     return `EXISTS (SELECT 1 FROM Complement ${a} WHERE ${a}.idPhrase=${binding.phraseId} AND ${a}.motClef IS ${this.rawParam(keyword)} AND ${a}.Element=${this.term(element,s)})`;
                 }
                 const a='j'+this.serial++;
-                const list=this.term(e[1],s);
+                const target=this.term(e[1],s);
+                const list=Array.isArray(e[1])&&e[1][0]==='complements'?`(CASE WHEN json_type(${target})='array' THEN ${target} ELSE '[]' END)`:target;
                 return `EXISTS (SELECT 1 FROM json_each(${list}) ${a} WHERE (${list} -> ('$[' || ${a}.key || ']'))=${this.term(e[2],s)})`;
             }
             case 'all':case 'exists':{const d=this.domains(e[1],s);const from=d.from.length?' FROM '+d.from.join(', '):'';return `${e[0]==='all'?'NOT ':''}EXISTS (SELECT 1${from} WHERE ${e[0]==='all'?'NOT ':''}${this.expr(e[2],d.scope)})`;}

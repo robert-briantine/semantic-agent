@@ -47,6 +47,21 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             const valueExpression: ExpressionValue = projection;
             const verbProjection: VerbeExpression = verbe(phrase(new Ref(), ["a", "été", "vérifié"]));
             const verbValue: ExpressionValue = verbProjection;
+            const complementsProjection: ComplementsExpression = complements(phrase(new Ref(), "envoie", new Ref(), ["à", new Ref()]));
+            const complementsValue: ExpressionValue = complementsProjection;
+            const complementsCondition: ExpressionBoolean = contient(complementsProjection, ["à", new Ref()]);
+            const rawComplementsValue: ExpressionValue = ["complements", ["phrase", undefined, "dort"]];
+            const complementRow: Phrase = query(select({ p: "Phrase", ref: "Ref" }, contient(complements(variable("p")), variable("ref"))))[0].p;
+            query(select({ p: "Phrase", c: "complements" }, eq(complements(variable("p")), variable("c"))));
+            function complementsUnion(target: ComplementsExpression | Complements, element: Complement) { return contient(target, element); }
+            // @ts-expect-error Une liste projetée est une valeur, pas une condition.
+            not(complementsProjection);
+            // @ts-expect-error Une chaîne ne devient pas un complément.
+            contient(complementsProjection, "rapport");
+            // @ts-expect-error Une Ref brute n'est pas une expression à inspecter.
+            complements(new Ref());
+            // @ts-expect-error La variable de phrase doit être déclarée.
+            select({}, contient(complements(variable("absent")), new Ref()));
             const verbCondition: ExpressionBoolean = contient(verbProjection, "vérifié");
             const rawVerbValue: ExpressionValue = ["verbe", ["phrase", undefined, "croie"]];
             const verbRow: Phrase = query(select({ p: "Phrase" }, contient(verbe(variable("p")), "croie")))[0].p;
@@ -142,7 +157,7 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             // @ts-expect-error Query avec une expression précise conserve la vérification.
             const invalid: Query<{}, typeof captured> = ["select", {}, captured];
         `;
-        const imports = 'Ref, Query, Expression, ExpressionBoolean, ExpressionValue, Subject, VerbeExpression, Phrase, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, subject, verbe, variable, eq, and, or, not, implies, switchCase, quantification';
+        const imports = 'Ref, Query, Expression, ExpressionBoolean, ExpressionValue, Subject, VerbeExpression, ComplementsExpression, Phrase, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, subject, verbe, complements, variable, eq, and, or, not, implies, switchCase, quantification';
         const variants = [
             ['monaco', 'export {};'],
             ['sqlite', `import { ${imports} } from ${JSON.stringify(resolve('src/structure-langage-runtime'))};`],

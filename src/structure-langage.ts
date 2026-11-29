@@ -81,6 +81,9 @@ export type Subject<T extends Variables = {}> = ["subject", Expression<T> | Vari
 /** Projection du prédicat verbal complet d’une phrase. */
 export type VerbeExpression<T extends Variables = {}> = ["verbe", Expression<T> | Variable<T>];
 
+/** Projection de la liste ordonnée des compléments d’une phrase. */
+export type ComplementsExpression<T extends Variables = {}> = ["complements", Expression<T> | Variable<T>];
+
 export type Q<T extends Variables, Parent extends Variables = {}> = [
     "all" | "exists", T, ExpressionBoolean<Omit<Parent, keyof T> & T>
 ];
@@ -94,7 +97,7 @@ export type ExpressionBoolean<T extends Variables = {}> =
     | ["=>", ExpressionBoolean<T>, ExpressionBoolean<T>]
     | ["switchCase", ["=>", ExpressionBoolean<T>, ExpressionBoolean<T>][], ExpressionBoolean<T>]
     | ["=", Element<T>, Element<T>]
-    | ["contient", Complements<T>, Complement<T>]
+    | ["contient", Complements<T> | ComplementsExpression<T>, Complement<T>]
     | ["contient", Composition<T>, NomCommun | Variable<T>]
     | ["contient", VerbeExpression<T>, Verbe | Qualificatif | Variable<T>]
     | ["contient", Variable<T>, Complement<T> | NomCommun]
@@ -103,7 +106,7 @@ export type ExpressionBoolean<T extends Variables = {}> =
     | ["all" | "exists", Variables, ExpressionBoolean<any>];
 
 /** Expressions produisant une valeur ; les futures opérations de calcul seront ajoutées ici. */
-export type ExpressionValue<T extends Variables = {}> = Subject<T> | VerbeExpression<T>;
+export type ExpressionValue<T extends Variables = {}> = Subject<T> | VerbeExpression<T> | ComplementsExpression<T>;
 
 /** Toutes les expressions, utilisables comme données ou comme opérandes. */
 export type Expression<T extends Variables = {}> = ExpressionBoolean<T> | ExpressionValue<T>;
@@ -179,6 +182,12 @@ export function verbe<const E extends Expression<any> | Variable<any>>(expressio
     return value;
 }
 
+export function complements<const E extends Expression<any> | Variable<any>>(expression: E): ["complements", E] {
+    const value: ["complements", E] = ["complements", expression];
+    validateComplementUsage(value);
+    return value;
+}
+
 export function composition<const R extends Element<any> | string | number, const N extends Composition[2]>(ref: R, name: N): ["composition", R, N];
 export function composition<const R extends Element<any> | string | number, const N extends Composition[2], const O extends Element<any> | undefined>(ref: R, name: N, of: O): O extends undefined ? ["composition", R, N] : ["composition", R, N, O];
 export function composition(ref: Element<any> | string | number, name: Composition[2], of?: Element<any>): Composition<any> {
@@ -193,10 +202,10 @@ export function phrase<const S extends Element<any> | undefined, const N extends
     return expression;
 }
 export function contient<
-    const C extends Composition<any> | VerbeExpression<any> | Complements<any> | Variable<any>,
-    const E extends C extends Composition<any> ? NomCommun | Variable<any>
-        : C extends VerbeExpression<any> ? Verbe | Qualificatif | Variable<any>
-        : C extends Variable<any> ? Complement<any> | NomCommun : Complement<any>
+    const C extends Composition<any> | VerbeExpression<any> | ComplementsExpression<any> | Complements<any> | Variable<any>,
+    const E extends C extends readonly ["composition", ...unknown[]] ? NomCommun | Variable<any>
+        : C extends readonly ["verbe", ...unknown[]] ? Verbe | Qualificatif | Variable<any>
+        : C extends readonly ["var", ...unknown[]] ? Complement<any> | NomCommun : Complement<any>
 >(contenu: C, element: E): ["contient", C, E] {
     const expression: ["contient", C, E] = ["contient", contenu, element];
     validateComplementUsage(expression);

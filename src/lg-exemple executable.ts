@@ -1,7 +1,7 @@
 // Fichier généré depuis src/example-scripts.ts par scripts/build-examples.cjs.
 // Chaque exemple prépare ses données, affiche son résultat puis supprime ses données.
 // Données fictives : choisir un bloc et adapter la traduction à la demande réelle.
-import { Ref, variable, subject, verbe, composition, phrase, contient, all, exists, and, or, not, implies, switchCase, eq, select, query, addMemoryPhrase, addMemoryComposition, deleteReferences, print } from "./structure-langage-pour-ia";
+import { Ref, variable, subject, verbe, complements, composition, phrase, contient, all, exists, and, or, not, implies, switchCase, eq, select, query, addMemoryPhrase, addMemoryComposition, deleteReferences, print } from "./structure-langage-pour-ia";
 
 // Exemple switchCase — 1. Insertion
 // Mode : write. Chaque bloc représente un appel indépendant.

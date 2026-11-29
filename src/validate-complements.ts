@@ -18,7 +18,7 @@ function validateValue(value: unknown, scope: Scope): void {
 
 function validateComplement(value: unknown, scope: Scope): void {
     if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' &&
-        !['var', 'not', 'and', 'or', 'subject', 'verbe'].includes(value[0])) {
+        !['var', 'not', 'and', 'or', 'subject', 'verbe', 'complements'].includes(value[0])) {
         validateValue(value[1], scope);
     } else validateValue(value, scope);
 }
@@ -34,7 +34,7 @@ function validateComplements(value: unknown, scope: Scope = {}): void {
         if (value[0] === 'est' && value.length >= 3) {
             throw new Error('Expression « est » remplacée : utilisez composition(...) ou ["composition", ...].');
         }
-        if (value[0] === 'subject' || value[0] === 'verbe') {
+        if (value[0] === 'subject' || value[0] === 'verbe' || value[0] === 'complements') {
             if (value.length !== 2) throw new Error(`${value[0]} attend exactement une expression.`);
             validateComplements(value[1], scope);
             return;
@@ -52,6 +52,11 @@ function validateComplements(value: unknown, scope: Scope = {}): void {
         } else if (value[0] === 'contient' && value.length === 3) {
             const variable = isVariable(value[1]) ? value[1][1] : undefined;
             const kind = variable === undefined ? undefined : variableType(scope, variable);
+            if (Array.isArray(value[1]) && value[1][0] === 'complements') {
+                validateComplements(value[1], scope);
+                validateComplement(value[2], scope);
+                return;
+            }
             if (Array.isArray(value[1]) && value[1][0] === 'verbe') {
                 validateComplements(value[1], scope);
                 const searched = value[2];

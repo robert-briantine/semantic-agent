@@ -214,6 +214,41 @@ test('API : verbe accessible sans import, recherche dans les phrases et rollback
     assert.deepEqual((await query('SELECT * FROM phrases ORDER BY id')).rows, rows);
 });
 
+test('API : complements accessible sans import, couples et valeurs typées, erreurs avec rollback', async t => {
+    const { request, query } = await startServer(t);
+    const response = await request('/api/execute', { mode: 'write', code: `
+        const ref=new Ref();const rapport=new Ref();const destinataire=new Ref();
+        const action=phrase(ref,"envoie",rapport,["à",destinataire],false,0,rapport);
+        addMemoryPhrase(ref,"envoie",rapport,["à",destinataire],false,0,rapport);
+        print(query(select({p:"Phrase"},contient(complements(variable("p")),["à",destinataire]))));
+        print(query(select({},["contient",["complements",action],false])));
+        print(query(select({},contient(complements(action),destinataire))));
+        print(query(select({c:"complements"},eq(variable("c"),complements(action)))));
+        print(query(select({},contient(complements(phrase(ref,"dort")),rapport))));
+    ` });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    const action = result.output[0][0][0].p;
+    assert.deepEqual(result.output[1], [[{}]]);
+    assert.deepEqual(result.output[2], [[]]);
+    assert.deepEqual(result.output[3], [[{ c: action.slice(3) }]]);
+    assert.deepEqual(result.output[4], [[]]);
+    const rows = (await query('SELECT * FROM phrases ORDER BY id')).rows;
+    const read = await request('/api/execute', { mode: 'read', code: 'print(query(select({p:"Phrase"},contient(complements(variable("p")),false))));' });
+    assert.equal(read.status, 200);
+    assert.deepEqual((await read.json()).output[0], result.output[0]);
+    for (const [expression, error] of [
+        ['contient(complements(phrase(ref,"dort")),"texte")', /Chaîne interdite comme complément/],
+        ['contient(complements(phrase(ref,"dort")),["liaisoninconnuezyx",ref])', /Préposition ou locution inconnue/],
+        ['["contient",["complements",phrase(ref,"dort"),true],ref]', /complements attend exactement une expression/]
+    ]) {
+        const refused = await request('/api/execute', { mode: 'write', code: `const ref=new Ref();addMemoryPhrase(ref,"dort");print(query(select({},${expression})));` });
+        assert.equal(refused.status, 400);
+        assert.match((await refused.json()).error, error);
+    }
+    assert.deepEqual((await query('SELECT * FROM phrases ORDER BY id')).rows, rows);
+});
+
 test('SQLite : une requête lente est interrompue et le serveur reste disponible', async t => {
     const { request, query } = await startServer(t);
     const slow = query('WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n;');

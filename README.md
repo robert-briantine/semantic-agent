@@ -52,7 +52,7 @@ Le nom d’une composition est un `NomCommun` ou une liste ordonnée `NomCommun[
 Les expressions se répartissent en deux catégories :
 
 - `ExpressionBoolean<T>` : booléens, `not`, `and`, `or`, `implies`, `switchCase`, `eq`, `contient`, `phrase`, `composition`, `all` et `exists`. Les opérateurs logiques, les branches de `switchCase`, les quantificateurs et les conditions de `select`/`query` exigent ce type.
-- `ExpressionValue<T>` : les expressions qui produisent une valeur, actuellement `subject` et `verbe`. Les futurs opérateurs de calcul pourront compléter ce type.
+- `ExpressionValue<T>` : les expressions qui produisent une valeur, actuellement `subject`, `verbe` et `complements`. Les futurs opérateurs de calcul pourront compléter ce type.
 
 `Expression<T>` reste l’union des deux catégories. Les littéraux et variables restent des `Element`, et les propositions booléennes peuvent toujours être mémorisées comme contenus. Une valeur n’est pas convertie implicitement en condition : utiliser `eq(subject(...), true)` pour tester une projection booléenne, ou `eq(variable("ref"), subject(variable("c")))` pour la comparer à une référence. Cette séparation est contrôlée par TypeScript/Monaco et par les deux moteurs, y compris pour les tuples bruts et les règles imbriquées des scripts de l’API.
 
@@ -95,6 +95,16 @@ query(select({ p: "Phrase" },
 ```
 
 La projection accepte aussi les expressions imbriquées, reste symbolique dans les règles citées et peut être comparée avec `eq`. Elle ne peut pas servir directement de condition booléenne. Les noms verbaux extraits n’alimentent pas le domaine des chaînes.
+
+`complements(expression)` construit `["complements", expression]`, une `ComplementsExpression<T>` de type `ExpressionValue<T>`. Dans une requête, elle extrait les éléments de la phrase à partir de l’indice 3, sans affirmer le fait. La liste conserve l’ordre, les doublons, les couples prépositionnels et les types (`Ref`, nombre, booléen, expression). Une phrase sans complément donne `[]` ; un autre type d’opérande donne `undefined`. `contient` y cherche un complément complet : `contient(complements(unePhrase), rapport)` pour un élément direct, ou `contient(complements(unePhrase), ["à", destinataire])` pour un couple. Un destinataire présent seulement dans ce couple ne correspond pas à une recherche directe. Les chaînes restent interdites comme compléments ; les mots de liaison restent contrôlés dans le lexique.
+
+```ts
+print(query(select({ p: "Phrase", destinataire: "Ref" },
+    contient(complements(variable("p")), ["à", variable("destinataire")])
+)));
+```
+
+La projection fonctionne sur les phrases littérales et les variables `Phrase`, y compris les contenus imbriqués. Elle peut être comparée avec une variable `complements` via `eq` et reste symbolique dans les règles mémorisées. Elle ne sert pas directement de condition booléenne.
 
 Un complément direct, notamment le COD, s’écrit sans mot-clé : « envoie un rapport à Clara » devient `phrase(auteur, "envoie", rapport, ["à", clara])`. Les couples conservent les prépositions et locutions du texte, comme `à`, `sur`, `pour`, `avec`, `depuis` ou `à côté de` ; ne pas ajouter de rôle artificiel `"objet"`. Les types `Verbe`, `NomCommun`, `Qualificatif` et `Preposition` sont des chaînes documentées ; le moteur contrôle les verbes, noms communs, adjectifs de propriété et mots de liaison dans la table `lexique`, selon la colonne `nature`. Le guide de l’agent détaille ce repérage grammatical et les ambiguïtés à préserver. Le script **12. Prépositions** recherche les actions d’après « sur la table », « pour Clara avec Bruno » et « depuis le bureau ».
 
