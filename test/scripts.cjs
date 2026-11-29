@@ -350,7 +350,7 @@ test('Catalogue : scripts sans fonctions, autonomes et idempotents, sans résidu
             f009: [['Ana']],
             f010: [['Ana', 'Clara']],
             f011: [['Ana', 'Clara']],
-            f012: [['Bruno']],
+            f012: [['Bruno'], [{}]],
             f013: [[{}], []],
             f014: [['Ana']],
             f015: [['Ana'], ['Ana'], ['Bruno']],

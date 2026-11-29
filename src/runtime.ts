@@ -95,8 +95,9 @@ function getPrimitives(x:unknown, values=new Set<Primitive>(), visited=new WeakS
             case 'composition':visit(x[1]);visit(x[3]);break;
             case 'phrase':visit(x[1]);for(const complement of x.slice(3))visit(complement);break;
             case 'contient':
+                if(Array.isArray(x[1])&&x[1][0]==='composition') {visit(x[1]);break;}
                 if(!(Array.isArray(x[1])&&x[1][0]==='var'&&x[1].length===2))for(const complement of x[1] as unknown[])visit(complement);
-                visit(x[2]);break;
+                if(typeof x[2]!=='string')visit(x[2]);break;
             default:for(const value of x.slice(1))visit(value);
         }
     }
@@ -166,6 +167,12 @@ class Compiler {
             }
             case 'contient':{
                 const binding=Array.isArray(e[1]) && e[1][0]==='var' && e[1].length===2 ? s.get(e[1][1]) : undefined;
+                if(binding?.type==='Composition'||(Array.isArray(e[1])&&e[1][0]==='composition')) {
+                    const a='n'+this.serial++;
+                    const name=`(${this.term(e[1],s)} -> '$[2]')`;
+                    const list=`(CASE WHEN json_type(${name})='array' THEN ${name} ELSE json_array(json(${name})) END)`;
+                    return `EXISTS (SELECT 1 FROM json_each(${list}) ${a} WHERE (${list} -> ('$[' || ${a}.key || ']'))=${this.term(e[2],s)})`;
+                }
                 if(binding?.type==='complements') {
                     const a='c'+this.serial++;
                     const [keyword,element]=isKeywordComplement(e[2])?e[2]:[null,e[2]];

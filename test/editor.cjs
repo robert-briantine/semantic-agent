@@ -80,6 +80,14 @@ test('Types Monaco : symboles globaux, inférence des requêtes et erreurs de ty
             const compoundRef: Ref = query(select({ p: "Ref" }, composition(variable("p"), ["voiture", "course"])))[0].p;
             const literalNoun: Composition = ["composition", p, ["voiture", "course", "automobile"]];
             const noNameVariable: undefined = query(select({ course: "number" }, composition(p, ["var", "course"])))[0].course;
+            select({}, contient(composition(p, ["voiture", "course"]), "voiture"));
+            select({}, ["contient", ["composition", p, ["voiture", "course"]], "course"]);
+            const contained: Composition = query(select({ c: "Composition" }, contient(variable("c"), "voiture")))[0].c;
+            const searched: string = query(select({ mot: "string" }, contient(composition(p, ["voiture", "course"]), variable("mot"))))[0].mot;
+            // @ts-expect-error Une composition contient des noms, pas des Ref.
+            contient(composition(p, ["voiture", "course"]), p);
+            // @ts-expect-error Une liste de compléments n'accepte toujours pas de chaîne.
+            contient([], "voiture");
             // @ts-expect-error Tous les composants du nom doivent être des chaînes.
             composition(p, ["voiture", 42]);
             // @ts-expect-error Les tableaux imbriqués ne sont pas des noms communs.

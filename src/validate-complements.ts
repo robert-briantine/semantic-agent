@@ -1,6 +1,7 @@
 const stringComplementError = 'Chaîne interdite comme complément : utilisez une Ref typée avec addMemoryComposition (par exemple objet, "Rapport").';
 
 type Scope = Readonly<Record<string, string>>;
+const variableType = (scope: Scope, name: string): string | undefined => Object.hasOwn(scope, name) ? scope[name] : undefined;
 const isVariable = (value: unknown): value is ['var', string] =>
     Array.isArray(value) && value.length === 2 && value[0] === 'var' && typeof value[1] === 'string';
 
@@ -40,6 +41,24 @@ export function validateComplementUsage(value: unknown, scope: Scope = {}): void
             validateComplementUsage(value[1], scope);
             validateComplementUsage(value[3], scope);
         } else if (value[0] === 'contient' && value.length === 3) {
+            const variable = isVariable(value[1]) ? value[1][1] : undefined;
+            const kind = variable === undefined ? undefined : variableType(scope, variable);
+            const composition = (Array.isArray(value[1]) && value[1][0] === 'composition') || kind === 'Composition';
+            if (composition) {
+                validateComplementUsage(value[1], scope);
+                const searched = value[2];
+                const searchedType = isVariable(searched) ? variableType(scope, searched[1]) : undefined;
+                if (typeof searched !== 'string' && !(isVariable(searched) && (!searchedType || searchedType === 'string'))) {
+                    throw new Error('Nom commun ou variable string attendu dans contient(composition, nom).');
+                }
+                return;
+            }
+            if (variable !== undefined && !kind) {
+                // Le helper ne connaît pas encore le type de la variable : select/query le vérifiera.
+                if (typeof value[2] !== 'string') validateComplement(value[2], scope);
+                return;
+            }
+            if (kind && kind !== 'complements') throw new Error('contient attend une variable de type Composition ou complements.');
             if (!isVariable(value[1]) && Array.isArray(value[1])) {
                 for (const complement of value[1]) validateComplement(complement, scope);
             }

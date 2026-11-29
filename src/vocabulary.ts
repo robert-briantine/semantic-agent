@@ -98,6 +98,16 @@ export function validateVocabulary(value: unknown, known: WordLookup = bundledWo
             checkName('nom', value[2], known);
             validateVocabulary(value[1], known); validateVocabulary(value[3], known);
         } else if (value[0] === 'contient' && value.length === 3) {
+            const target = value[1];
+            if (Array.isArray(target) && target[0] === 'composition') {
+                validateVocabulary(target, known);
+                if (!(Array.isArray(value[2]) && value[2][0] === 'var')) checkWord('nom', value[2], known);
+                return;
+            }
+            if (Array.isArray(target) && target[0] === 'var' && typeof value[2] === 'string') {
+                checkWord('nom', value[2], known);
+                return;
+            }
             if (Array.isArray(value[1]) && value[1][0] !== 'var') {
                 for (const child of value[1]) complement(child, known);
             }

@@ -86,7 +86,9 @@ export type Expression<T extends Variables = {}> =
     | ["=>", Expression<T>, Expression<T>]
     | ["switchCase", ["=>", Expression<T>, Expression<T>][], Expression<T>]
     | ["=", Element<T>, Element<T>]
-    | ["contient", Complements<T> | Variable<T>, Complement<T>]
+    | ["contient", Complements<T>, Complement<T>]
+    | ["contient", Composition<T>, NomCommun | Variable<T>]
+    | ["contient", Variable<T>, Complement<T> | NomCommun]
     | Phrase<T>
     | Composition<T>
     | ["all" | "exists", Variables, Expression<any>];
@@ -157,8 +159,12 @@ export function phrase<const S extends Element<any> | undefined, const N extends
     validateComplementUsage(expression);
     return expression;
 }
-export function contient<const C extends Complements<any> | Variable<any>, const E extends Complement<any>>(complements: C, element: E): ["contient", C, E] {
-    const expression: ["contient", C, E] = ["contient", complements, element];
+export function contient<
+    const C extends Composition<any> | Complements<any> | Variable<any>,
+    const E extends C extends Composition<any> ? NomCommun | Variable<any>
+        : C extends Variable<any> ? Complement<any> | NomCommun : Complement<any>
+>(contenu: C, element: E): ["contient", C, E] {
+    const expression: ["contient", C, E] = ["contient", contenu, element];
     validateComplementUsage(expression);
     return expression;
 }

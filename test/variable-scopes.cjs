@@ -32,6 +32,19 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             query(["select", { parent: "Ref" }, captured]);
             const typed: Query<{ parent: "Ref" }, typeof captured> = ["select", { parent: "Ref" }, captured];
             const typedParent: Ref = query(typed)[0].parent;
+            const contained: Composition = query(select({ c: "Composition" }, contient(variable("c"), "voiture")))[0].c;
+            function previousUnion(target: Complements | Variable<{ c: "complements" }>, element: Complement) {
+                return contient(target, element);
+            }
+            function compositionUnion(target: Composition | Variable<{ c: "Composition" }>) {
+                return contient(target, "voiture");
+            }
+            // @ts-expect-error Une composition attend un nom commun, pas une Ref.
+            contient(composition(new Ref(), ["voiture", "course"]), new Ref());
+            // @ts-expect-error Les chaînes ne deviennent pas des compléments.
+            contient([], "voiture");
+            // @ts-expect-error La portée des variables est vérifiée dans contient.
+            select({}, contient(composition(variable("absent"), ["voiture", "course"]), "voiture"));
             function dynamic(q: Query<{ parent: "Ref" }>, expression: Expression<{ parent: "Ref" }>) {
                 query(q);
                 select({ parent: "Ref" }, expression);
@@ -65,7 +78,7 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             // @ts-expect-error Query avec une expression précise conserve la vérification.
             const invalid: Query<{}, typeof captured> = ["select", {}, captured];
         `;
-        const imports = 'Ref, Query, Expression, all, exists, select, query, phrase, composition, variable, eq, and, not, quantification';
+        const imports = 'Ref, Query, Expression, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, variable, eq, and, not, quantification';
         const variants = [
             ['monaco', 'export {};'],
             ['sqlite', `import { ${imports} } from ${JSON.stringify(resolve('src/structure-langage-runtime'))};`],

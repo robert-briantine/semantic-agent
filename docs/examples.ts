@@ -48,3 +48,6 @@ print(query(select({ voiture: "Ref" }, and(
     composition(variable("voiture"), ["voiture", "course"]),
     composition(variable("voiture"), "rapide")
 ))));
+// Inspecter un nom composé ou filtrer les tuples de composition enregistrés.
+print(query(select({}, contient(composition(voiture, ["voiture", "course"]), "voiture"))));
+print(query(select({ c: "Composition" }, contient(variable("c"), "voiture"))));

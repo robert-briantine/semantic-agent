@@ -137,9 +137,14 @@ test('API console : listes de noms communs, propriété séparée et refus des m
             composition(variable("p"), ["voiture", "course", "automobile"]),
             composition(variable("p"), "rapide")
         ))));
+        print(query(select({},contient(composition(ref,["voiture","course","automobile"]),"voiture"))));
+        print(query(select({c:"Composition"},contient(variable("c"),"course"))));
     ` });
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).output[0][0].length, 1);
+    const result = await response.json();
+    assert.equal(result.output[0][0].length, 1);
+    assert.deepEqual(result.output[1], [[{}]]);
+    assert.deepEqual(result.output[2][0][0].c[2], ['voiture', 'course', 'automobile']);
     const rows = (await query('SELECT id,name,name_is_list FROM compositions ORDER BY id')).rows;
     assert.deepEqual(rows.map(row => [row.name, row.name_is_list]), [['["voiture","course","automobile"]', 1], ['rapide', 0]]);
     for (const name of [['voiture', 'rapidement'], ['voiture', 'course', 'nomcommuninconnuzyx'], []]) {

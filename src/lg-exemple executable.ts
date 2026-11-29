@@ -473,11 +473,12 @@ try {
 }
 }
 
-// Exemple expressions — 09. contient — compléments
+// Exemple expressions — 09. contient — compléments et compositions
 // Mode : write. Chaque bloc représente un appel indépendant.
 {
 // Script autonome et idempotent : aucune préparation préalable.
-// Question : « Qui envoie un rapport, et à qui ? » Résultat : Bruno, le rapport et Clara.
+// Résultats : Bruno, le rapport et Clara ; puis [{}] pour le nom voiture dans une composition.
+// Le second test inspecte un tuple construit, sans affirmer cette composition en mémoire.
 // Le jeu privé isole la démonstration des données déjà présentes.
 const jeu = new Ref();
 const anaExemple = new Ref();
@@ -518,6 +519,7 @@ try {
         composition(variable("rapport"), "Rapport"), composition(variable("objet"), "Nom", variable("rapport")),
         contient(variable("c"), ["à", variable("personne")]), composition(variable("destinataire"), "Nom", variable("personne"))
     )))));
+    print(query(select({}, contient(composition(objetExemple, ["voiture", "course"]), "voiture"))));
 } finally {
     // Nettoyer uniquement les références créées par ce script, même en cas d’erreur.
     deleteReferences([jeu, anaExemple, brunoExemple, claraExemple, objetExemple, tableExemple, bureauExemple]);

@@ -209,14 +209,16 @@ print(query(select({}, eq(false, true))));`)
     },
     {
         id: "34051f3e-b387-4adb-928d-d0d384a1f012",
-        name: "Exemple expressions — 09. contient — compléments",
+        name: "Exemple expressions — 09. contient — compléments et compositions",
         mode: "write",
-        code: autonomous(general, `// Question : « Qui envoie un rapport, et à qui ? » Résultat : Bruno, le rapport et Clara.`, `print(query(select({ nom: "string", objet: "string", destinataire: "string" }, exists({ p: "Ref", c: "complements", rapport: "Ref", personne: "Ref" }, and(
+        code: autonomous(general, `// Résultats : Bruno, le rapport et Clara ; puis [{}] pour le nom voiture dans une composition.
+// Le second test inspecte un tuple construit, sans affirmer cette composition en mémoire.`, `print(query(select({ nom: "string", objet: "string", destinataire: "string" }, exists({ p: "Ref", c: "complements", rapport: "Ref", personne: "Ref" }, and(
     composition(variable("p"), "exemple", jeu), composition(variable("nom"), "Nom", variable("p")),
     phrase(variable("p"), "envoie", variable("c")), contient(variable("c"), variable("rapport")),
     composition(variable("rapport"), "Rapport"), composition(variable("objet"), "Nom", variable("rapport")),
     contient(variable("c"), ["à", variable("personne")]), composition(variable("destinataire"), "Nom", variable("personne"))
-)))));`)
+)))));
+print(query(select({}, contient(composition(objetExemple, ["voiture", "course"]), "voiture"))));`)
     },
     {
         id: "34051f3e-b387-4adb-928d-d0d384a1f013",
