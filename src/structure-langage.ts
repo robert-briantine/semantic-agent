@@ -1,3 +1,4 @@
+import { validateExpressionBoolean } from './validate-expressions';
 import { validateComplementUsage } from './validate-complements';
 import { normalizeFactTuples } from './phrase-storage';
 import { randomUUID } from "node:crypto";
@@ -78,34 +79,41 @@ export type Composition<T extends Variables = {}> = [
 export type Subject<T extends Variables = {}> = ["subject", Expression<T> | Variable<T>];
 
 export type Q<T extends Variables, Parent extends Variables = {}> = [
-    "all" | "exists", T, Expression<Omit<Parent, keyof T> & T>
+    "all" | "exists", T, ExpressionBoolean<Omit<Parent, keyof T> & T>
 ];
 
-export type Expression<T extends Variables = {}> =
+/** Conditions et opérations logiques : leur résultat est booléen. */
+export type ExpressionBoolean<T extends Variables = {}> =
     | boolean
-    | ["not", Expression<T>]
-    | ["and", ...Expression<T>[]]
-    | ["or", ...Expression<T>[]]
-    | ["=>", Expression<T>, Expression<T>]
-    | ["switchCase", ["=>", Expression<T>, Expression<T>][], Expression<T>]
+    | ["not", ExpressionBoolean<T>]
+    | ["and", ...ExpressionBoolean<T>[]]
+    | ["or", ...ExpressionBoolean<T>[]]
+    | ["=>", ExpressionBoolean<T>, ExpressionBoolean<T>]
+    | ["switchCase", ["=>", ExpressionBoolean<T>, ExpressionBoolean<T>][], ExpressionBoolean<T>]
     | ["=", Element<T>, Element<T>]
     | ["contient", Complements<T>, Complement<T>]
     | ["contient", Composition<T>, NomCommun | Variable<T>]
     | ["contient", Variable<T>, Complement<T> | NomCommun]
     | Phrase<T>
     | Composition<T>
-    | Subject<T>
-    | ["all" | "exists", Variables, Expression<any>];
+    | ["all" | "exists", Variables, ExpressionBoolean<any>];
 
-export type Prop<T extends Variables = {}> = Expression<T>;
+/** Expressions produisant une valeur ; les futures opérations de calcul seront ajoutées ici. */
+export type ExpressionValue<T extends Variables = {}> = Subject<T>;
 
-export function quantification<const T extends Variables, const E extends Expression<any>>(q: ["all" | "exists", T, E]): ["all" | "exists", T, E] { return q; }
+/** Toutes les expressions, utilisables comme données ou comme opérandes. */
+export type Expression<T extends Variables = {}> = ExpressionBoolean<T> | ExpressionValue<T>;
 
-export type Query<T extends Variables, E extends Expression<NoInfer<T>> = Expression<NoInfer<T>>> = ["select", T, E & VariableScope<T, NoInfer<E>>];
+export type Prop<T extends Variables = {}> = ExpressionBoolean<T>;
+
+export function quantification<const T extends Variables, const E extends ExpressionBoolean<any>>(q: ["all" | "exists", T, E]): ["all" | "exists", T, E] { validateExpressionBoolean(q[2]); return q; }
+
+export type Query<T extends Variables, E extends ExpressionBoolean<NoInfer<T>> = ExpressionBoolean<NoInfer<T>>> = ["select", T, E & VariableScope<T, NoInfer<E>>];
 export type UsedVariableKeys<E, Depth extends unknown[] = []> =
     Depth['length'] extends 32 ? string :
     0 extends (1 & E) ? string :
-    Expression<{}> extends E ? string :
+    ExpressionBoolean<{}> extends E ? string :
+    ExpressionValue<{}> extends E ? string :
     E extends readonly ["var", infer K extends string] ? K :
     E extends readonly ["all" | "exists", infer Local, infer Body] ? string extends keyof Local ? string : Exclude<UsedVariableKeys<Body, [...Depth, unknown]>, keyof Local> :
     E extends readonly ["composition" | "phrase", infer Subject, unknown, ...infer Arguments] ? UsedVariableKeys<Subject | Arguments[number], [...Depth, unknown]> :
@@ -131,20 +139,25 @@ export function variable<const K extends string>(name: K): ["var", K] {
 }
 
 
-export function not<const E extends Expression<any>>(e: E): ["not", E] {
+export function not<const E extends ExpressionBoolean<any>>(e: E): ["not", E] {
+    validateExpressionBoolean(["not", e]);
     return ["not", e];
 }
-export function and<const E extends Expression<any>[]>(...es: E): ["and", ...E] {
+export function and<const E extends ExpressionBoolean<any>[]>(...es: E): ["and", ...E] {
+    validateExpressionBoolean(["and", ...es]);
     return ["and", ...es];
 }
-export function or<const E extends Expression<any>[]>(...es: E): ["or", ...E] {
+export function or<const E extends ExpressionBoolean<any>[]>(...es: E): ["or", ...E] {
+    validateExpressionBoolean(["or", ...es]);
     return ["or", ...es];
 }
-export function implies<const A extends Expression<any>, const B extends Expression<any>>(a: A, b: B): ["=>", A, B] {
+export function implies<const A extends ExpressionBoolean<any>, const B extends ExpressionBoolean<any>>(a: A, b: B): ["=>", A, B] {
+    validateExpressionBoolean(["=>", a, b]);
     return ["=>", a, b];
 }
 // La première condition vraie détermine le résultat ; sinon, utiliser d.
-export function switchCase<const Cases extends ["=>", Expression<any>, Expression<any>][], const C extends Expression<any>>(cases:Cases,d:C): ["switchCase",Cases,C] {
+export function switchCase<const Cases extends ["=>", ExpressionBoolean<any>, ExpressionBoolean<any>][], const C extends ExpressionBoolean<any>>(cases:Cases,d:C): ["switchCase",Cases,C] {
+    validateExpressionBoolean(["switchCase", cases, d]);
     return ["switchCase", cases, d];
 }
 export function eq<const A extends Element<any>, const B extends Element<any>>(a: A, b: B): ["=", A, B] {
@@ -179,12 +192,15 @@ export function contient<
     return expression;
 }
 // La portée parente sera connue lors de select/query ; ne pas limiter le corps aux seuls noms locaux.
-export function all<const T extends Variables, const E extends Expression<any>>(names: T, expression: E): ["all", T, E] {
+export function all<const T extends Variables, const E extends ExpressionBoolean<any>>(names: T, expression: E): ["all", T, E] {
+    validateExpressionBoolean(["all", names, expression]);
     return ["all", names, expression];
 }
-export function exists<const T extends Variables, const E extends Expression<any>>(names: T, expression: E): ["exists", T, E] {
+export function exists<const T extends Variables, const E extends ExpressionBoolean<any>>(names: T, expression: E): ["exists", T, E] {
+    validateExpressionBoolean(["exists", names, expression]);
     return ["exists", names, expression];
 }
-export function select<const T extends Variables, const E extends Expression<NoInfer<T>>>(names: T, expression: E & VariableScope<NoInfer<T>, NoInfer<E>>): Query<T, E> {
+export function select<const T extends Variables, const E extends ExpressionBoolean<NoInfer<T>>>(names: T, expression: E & VariableScope<NoInfer<T>, NoInfer<E>>): Query<T, E> {
+    validateExpressionBoolean(expression);
     return ["select", names, expression];
 }

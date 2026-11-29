@@ -155,6 +155,10 @@ test('API console : listes de noms communs, propriété séparée et refus des m
         assert.match((await refused.json()).error, /Nom commun inconnu|Nom composé invalide/);
     }
     assert.deepEqual((await query('SELECT id,name,name_is_list FROM compositions ORDER BY id')).rows, rows);
+    const invalidCondition = await request('/api/execute', { mode: 'write', code: 'const ref=new Ref();addMemoryComposition(ref,"personne");print(query(select({},subject(phrase(true,"dort")))));' });
+    assert.equal(invalidCondition.status, 400);
+    assert.match((await invalidCondition.json()).error, /ExpressionBoolean attendue/);
+    assert.deepEqual((await query('SELECT id,name,name_is_list FROM compositions ORDER BY id')).rows, rows);
 });
 
 test('SQLite : une requête lente est interrompue et le serveur reste disponible', async t => {

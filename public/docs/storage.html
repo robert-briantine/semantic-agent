@@ -95,6 +95,7 @@
 
             <section aria-labelledby="subject">
                 <h3 id="subject">subject — extraire le premier élément d’un fait</h3>
+                <p>Le langage sépare <code>ExpressionBoolean</code> (conditions logiques, prédicats et comparaisons) et <code>ExpressionValue</code> (actuellement <code>subject</code>, puis les futurs calculs). <code>Expression</code> est leur union. Les opérateurs logiques et les conditions de requête exigent une expression booléenne : une projection doit être comparée avec <code>eq</code>, par exemple <code>eq(subject(...), true)</code>. Les moteurs refusent aussi les mélanges dans les tuples bruts.</p>
                 <p><code>subject(expression)</code> construit <code>["subject", expression]</code>. Dans une requête, il extrait l’élément d’indice 1 d’une phrase ou d’une composition, y compris depuis une variable <code>Phrase</code> ou <code>Composition</code>. Les types et valeurs sont conservés ; un sujet absent ou un autre type d’expression donne <code>undefined</code>. Le fait inspecté n’est pas affirmé par cette extraction.</p>
                 <pre><code>query(select({c:"Composition", ref:"Ref"}, and(
     contient(variable("c"), "voiture"),

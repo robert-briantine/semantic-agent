@@ -25,8 +25,9 @@ for (const [engine, api] of [['SQLite', sql], ['RAM', ram]]) {
         assert.deepEqual(db.query(select({}, eq(subject(phrase(0, 'dort')), '0'))), []);
         assert.deepEqual(db.query(select({}, eq(subject(phrase(undefined, 'dort')), undefined))), [{}]);
         assert.deepEqual(db.query(select({}, eq(subject(true), undefined))), [{}]);
-        assert.deepEqual(db.query(select({}, subject(phrase(true, 'dort')))), [{}]);
-        assert.deepEqual(db.query(select({}, subject(phrase(false, 'dort')))), []);
+        assert.deepEqual(db.query(select({}, eq(subject(phrase(true, 'dort')), true))), [{}]);
+        assert.deepEqual(db.query(select({}, eq(subject(phrase(false, 'dort')), true))), []);
+        assert.throws(() => db.query(['select', {}, subject(phrase(true, 'dort'))]), /ExpressionBoolean attendue/);
         assert.deepEqual(db.query(select({}, eq(subject(subject(phrase(property, 'existe'))), car))), [{}]);
 
         db.addMemoryPhrase(alice, 'aide', car);
@@ -55,7 +56,7 @@ for (const [engine, api] of [['SQLite', sql], ['RAM', ram]]) {
         db.addMemoryPhrase(alice, 'croit', literalRule);
         assert.deepEqual(db.query(select({}, phrase(alice, 'croit', literalRule))), [{}]);
         assert.throws(() => db.query(select({}, eq(subject(composition(car, 'nomcommuninconnuzyx')), car))), /Nom commun inconnu/);
-        assert.throws(() => db.query(['select', {}, ['subject', action, action]]), /exactement une expression/);
+        assert.throws(() => db.query(['select', {}, ['=', ['subject', action, action], alice]]), /exactement une expression/);
         assert.throws(() => db.query(select({}, eq(subject(v('absent')), alice))), /Variable non déclarée/);
         assert.throws(() => phrase(alice, 'dit', subject(composition('texte', 'nom'))), /Chaîne interdite comme complément/);
         assert.throws(() => contient([], subject(phrase('texte', 'dort'))), /Chaîne interdite comme complément/);

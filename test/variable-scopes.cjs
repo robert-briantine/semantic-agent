@@ -35,6 +35,37 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             const contained: Composition = query(select({ c: "Composition" }, contient(variable("c"), "voiture")))[0].c;
             const projection: Subject = subject(phrase(new Ref(), "dort"));
             const rawProjection: Expression = ["subject", ["composition", new Ref(), ["voiture", "course"]]];
+            const valueExpression: ExpressionValue = projection;
+            const booleanExpression: ExpressionBoolean = eq(valueExpression, new Ref());
+            const anyExpression: Expression = booleanExpression;
+            const booleanFact: ExpressionBoolean = composition(new Ref(), "personne");
+            const valueInFact: ExpressionBoolean = phrase(valueExpression, "dort");
+            // @ts-expect-error Une projection n'est pas une condition booléenne.
+            const invalidBoolean: ExpressionBoolean = projection;
+            // @ts-expect-error Une comparaison est booléenne, pas une expression de calcul.
+            const invalidValue: ExpressionValue = eq(new Ref(), new Ref());
+            // @ts-expect-error not exige une ExpressionBoolean.
+            not(projection);
+            // @ts-expect-error and exige des ExpressionBoolean.
+            and(true, projection);
+            // @ts-expect-error or exige des ExpressionBoolean.
+            or(projection, true);
+            // @ts-expect-error Les deux opérandes d'une implication sont booléens.
+            implies(true, projection);
+            // @ts-expect-error Le corps d'un quantificateur doit être booléen.
+            all({}, projection);
+            // @ts-expect-error exists doit également recevoir une condition.
+            exists({}, projection);
+            // @ts-expect-error La quantification brute conserve la même contrainte.
+            quantification(["exists", {}, projection]);
+            // @ts-expect-error La condition de select ne peut pas être une valeur.
+            select({}, projection);
+            // @ts-expect-error Le tuple Query exige une condition booléenne.
+            query(["select", {}, projection]);
+            // @ts-expect-error Le défaut de switchCase doit être booléen.
+            switchCase([implies(true, true)], projection);
+            // @ts-expect-error Une branche brute ne peut pas renvoyer une projection.
+            switchCase([["=>", true, projection]], false);
             const extracted: Ref = query(select({ c: "Composition", ref: "Ref" }, eq(variable("ref"), subject(variable("c")))))[0].ref;
             // @ts-expect-error subject attend une expression ou une variable, pas une Ref brute.
             subject(new Ref());
@@ -54,7 +85,7 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             contient([], "voiture");
             // @ts-expect-error La portée des variables est vérifiée dans contient.
             select({}, contient(composition(variable("absent"), ["voiture", "course"]), "voiture"));
-            function dynamic(q: Query<{ parent: "Ref" }>, expression: Expression<{ parent: "Ref" }>) {
+            function dynamic(q: Query<{ parent: "Ref" }>, expression: ExpressionBoolean<{ parent: "Ref" }>) {
                 query(q);
                 select({ parent: "Ref" }, expression);
             }
@@ -87,7 +118,7 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             // @ts-expect-error Query avec une expression précise conserve la vérification.
             const invalid: Query<{}, typeof captured> = ["select", {}, captured];
         `;
-        const imports = 'Ref, Query, Expression, Subject, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, subject, variable, eq, and, not, quantification';
+        const imports = 'Ref, Query, Expression, ExpressionBoolean, ExpressionValue, Subject, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, subject, variable, eq, and, or, not, implies, switchCase, quantification';
         const variants = [
             ['monaco', 'export {};'],
             ['sqlite', `import { ${imports} } from ${JSON.stringify(resolve('src/structure-langage-runtime'))};`],

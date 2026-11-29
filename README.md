@@ -47,6 +47,13 @@ Une phrase a une représentation unique : `phrase(sujet, verbe, ...complements)`
 
 Le nom d’une composition est un `NomCommun` ou une liste ordonnée `NomCommun[]`, par exemple `composition(ref, ["voiture", "course"])`. Chaque mot est contrôlé dans le lexique comme nom commun ; une liste vide ou un mot inconnu est refusé. La liste entière est comparée exactement : `"voiture"`, `["voiture"]`, `["voiture", "course"]` et `["course", "voiture"]` sont distincts. Une propriété s’exprime séparément, par exemple `and(composition(ref, ["voiture", "course"]), composition(ref, "rapide"))`. Pour enregistrer ces deux faits, appeler deux fois `addMemoryComposition` ; `and` construit seulement la condition de recherche. Les anciens couples ne désignent plus un nom et un qualificatif : ils sont conservés comme listes à la migration ; les scripts et données utilisant un qualificatif doivent être adaptés explicitement.
 
+Les expressions se répartissent en deux catégories :
+
+- `ExpressionBoolean<T>` : booléens, `not`, `and`, `or`, `implies`, `switchCase`, `eq`, `contient`, `phrase`, `composition`, `all` et `exists`. Les opérateurs logiques, les branches de `switchCase`, les quantificateurs et les conditions de `select`/`query` exigent ce type.
+- `ExpressionValue<T>` : les expressions qui produisent une valeur, actuellement `subject`. Les futurs opérateurs de calcul pourront compléter ce type.
+
+`Expression<T>` reste l’union des deux catégories. Les littéraux et variables restent des `Element`, et les propositions booléennes peuvent toujours être mémorisées comme contenus. Une valeur n’est pas convertie implicitement en condition : utiliser `eq(subject(...), true)` pour tester une projection booléenne, ou `eq(variable("ref"), subject(variable("c")))` pour la comparer à une référence. Cette séparation est contrôlée par TypeScript/Monaco et par les deux moteurs, y compris pour les tuples bruts et les règles imbriquées des scripts de l’API.
+
 `subject(expression)` construit `["subject", expression]`. Dans une requête, cette projection extrait l’élément à l’indice 1 d’une `Phrase` ou d’une `Composition`, y compris depuis une variable de ces types. Elle conserve la valeur et son type (`Ref`, chaîne, nombre, booléen ou expression) ; un sujet absent ou un opérande qui n’est pas une phrase/composition donne `undefined`. L’extraction seule n’affirme aucun fait. Par exemple :
 
 ```ts

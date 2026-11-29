@@ -1,8 +1,9 @@
+import { validateExpressionBoolean } from './validate-expressions';
 import { DatabaseSync } from 'node:sqlite';
 import { Ref, phrase, composition, Element, Complements, Query, QueryResult, Variables } from './structure-langage';
 import type { Phrase, Composition } from './structure-langage';
 import { collectPhrases, collectCompositions } from './phrase-storage';
-import type { Expression, VariableTypes } from './structure-langage';
+import type { ExpressionBoolean, VariableTypes } from './structure-langage';
 import { usedVariables } from './query-variables';
 import { validateComplementUsage } from './validate-complements';
 import { initializeVocabulary, validateVocabulary, bundledWordLookup } from './vocabulary';
@@ -165,7 +166,6 @@ class Compiler {
                 const cases=e[1].map((branch:any)=>`WHEN ${this.expr(branch[1],s)} THEN ${this.expr(branch[2],s)}`).join(' ');
                 return `(CASE ${cases} ELSE ${this.expr(e[2],s)} END)`;
             }
-            case 'subject':return `(${this.term(e,s)}=${this.param(true)})`;
             case '=':return `(${this.term(e[1],s)} = ${this.term(e[2],s)})`;
             case 'composition':return `EXISTS (SELECT 1 FROM compositions c WHERE c.owner_type IS NULL AND ${this.compositionPredicate(e[2])} AND c.ref=${this.term(e[1],s)} AND c.of_value=${this.term(e[3],s)})`;
             case 'phrase':{
@@ -204,7 +204,7 @@ class Compiler {
         return {sql,params:this.params};
     }
 }
-export function compileQuery<T extends Variables>(q:Query<T>,known:WordLookup=bundledWordLookup){validateVariables(q[2],new Set(Object.keys(q[1])));validateComplementUsage(q[2],q[1]);validateVocabulary(q[2],known);return new Compiler().compile(q);}
+export function compileQuery<T extends Variables>(q:Query<T>,known:WordLookup=bundledWordLookup){validateExpressionBoolean(q[2]);validateVariables(q[2],new Set(Object.keys(q[1])));validateComplementUsage(q[2],q[1]);validateVocabulary(q[2],known);return new Compiler().compile(q);}
 export class Runtime {
     private db:DatabaseSync;
     private writing=false;
@@ -425,7 +425,7 @@ export class Runtime {
             return {refIds,deleted};
         });
     }
-    query<const T extends Variables,const E extends Expression<NoInfer<T>>>(q:Query<T,E>):QueryResult<T,E>[] {const {sql,params}=compileQuery(q,this.wordKnown);const rows=this.db.prepare(sql).all(params);return rows.map(row=>Object.fromEntries(Object.keys(q[1]).map((k,i)=>[k,decode(JSON.parse(String(row['c'+i])))])) as QueryResult<T,E>);}
+    query<const T extends Variables,const E extends ExpressionBoolean<NoInfer<T>>>(q:Query<T,E>):QueryResult<T,E>[] {const {sql,params}=compileQuery(q,this.wordKnown);const rows=this.db.prepare(sql).all(params);return rows.map(row=>Object.fromEntries(Object.keys(q[1]).map((k,i)=>[k,decode(JSON.parse(String(row['c'+i])))])) as QueryResult<T,E>);}
     memoryRef():Set<Ref>{return new Set(this.db.prepare('SELECT value FROM refs').all().map(r=>decode(JSON.parse(String(r.value)))));}
     get memoryRelation():Phrase[]{return this.db.prepare('SELECT value FROM phrases WHERE owner_type IS NULL ORDER BY id').all().map(r=>decode(JSON.parse(String(r.value))));}
     get memoryComposition():Composition[]{return this.db.prepare('SELECT value FROM compositions WHERE owner_type IS NULL ORDER BY id').all().map(r=>decode(JSON.parse(String(r.value))));}
