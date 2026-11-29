@@ -344,7 +344,7 @@ test('Monaco, sa librairie et les API sont accessibles sans authentification', a
         assert.ok(list.some(script => script.id === userScript.id));
         assert.equal(list.filter(script => script.type === 'exemple').length, exampleScripts.length);
     });
-    await t.test('L’onglet Base SQLite charge les onze tables et leurs résultats dans le navigateur', {
+    await t.test('L’onglet Base SQLite charge les neuf tables et leurs résultats dans le navigateur', {
         skip: chrome ? false : 'Chrome/Chromium absent ; définir CHROME_BIN pour le test navigateur.'
     }, async () => {
         const { stdout: html } = await promisify(execFile)(chrome, [
@@ -352,8 +352,8 @@ test('Monaco, sa librairie et les API sont accessibles sans authentification', a
             '--user-data-dir=' + join(dir, 'browser-database'), '--dump-dom', '--timeout=10000',
             '--virtual-time-budget=3000', new URL('/#database', url).href
         ], { timeout: 15000, maxBuffer: 3 * 1024 * 1024 });
-        assert.equal((html.match(/class="database-table"/g) ?? []).length, 11);
-        assert.match(html, /11 table\(s\) · compteurs actualisés/);
+        assert.equal((html.match(/class="database-table"/g) ?? []).length, 9);
+        assert.match(html, /9 table\(s\) · compteurs actualisés/);
         assert.match(html, /ligne\(s\) affichée\(s\)/);
         assert.match(html, /Colonnes de Complement/);
         assert.doesNotMatch(html, /Requête en cours…|Chargement des tables…/);

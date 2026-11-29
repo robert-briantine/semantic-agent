@@ -73,8 +73,8 @@ export function resetDatabase(path:string) {
     try {
         db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE; PRAGMA defer_foreign_keys=ON;');
         try {
-            // La RAZ concerne la mémoire et l’historique ; conserver scripts et dictionnaires.
-            const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('saved_scripts','lexique_verbes','lexique_noms_communs','lexique_prepositions') ORDER BY name").all();
+            // Conserver scripts et lexique, y compris les anciens dictionnaires avant migration.
+            const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('saved_scripts','lexique','lexique_verbes','lexique_noms_communs','lexique_prepositions') ORDER BY name").all();
             // Compter avant les DELETE : les déclencheurs peuvent aussi supprimer des lignes.
             const deleted=Object.fromEntries(tables.map(row=>[String(row.name),Number(db.prepare('SELECT count(*) AS n FROM '+identifier(String(row.name))).get()!.n)]));
             for(const row of tables) db.exec('DELETE FROM '+identifier(String(row.name)));

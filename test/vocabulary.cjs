@@ -7,28 +7,33 @@ const { join } = require('node:path');
 const api = require('../dist/runtime');
 const memory = require('../dist/structure-langage-pour-ia');
 const { resetDatabase } = require('../dist/database');
-const { vocabularyTables } = require('../dist/vocabulary');
+const { vocabularyTables, initializeVocabulary } = require('../dist/vocabulary');
 
-test('Dictionnaires : initialisation locale, pas de doublons, catégories et conservation après RAZ', t => {
+test('Lexique unique : initialisation locale, catégories, pas de doublons et conservation après RAZ', t => {
     const dir = mkdtempSync(join(tmpdir(), 'semantic-vocabulary-'));
     const path = join(dir, 'memory.sqlite');
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     let runtime = new api.Runtime(path);
     const db = new DatabaseSync(path);
     t.after(() => db.close());
-    const counts = () => vocabularyTables.map(table => db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n);
+    const counts = () => db.prepare('SELECT nature,count(*) AS n FROM lexique GROUP BY nature ORDER BY nature').all();
     const before = counts();
-    assert.ok(before[0] > 88000);
-    assert.ok(before[1] > 43000);
-    assert.equal(before[2], 148);
-    assert.ok(db.prepare("SELECT 1 FROM lexique_verbes WHERE mot='manger'").get());
+    const countByNature = Object.fromEntries(before.map(row => [row.nature, row.n]));
+    assert.ok(countByNature.verbe > 88000);
+    assert.ok(countByNature.nom > 43000);
+    assert.equal(countByNature['préposition'], 140);
+    assert.equal(countByNature.conjonction, 8);
+    assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'lexique%' ORDER BY name").all().map(row => row.name), ['lexique']);
+    assert.ok(db.prepare("SELECT 1 FROM lexique WHERE nature='verbe' AND mot='manger'").get());
     for (const form of ['mange', 'mangent', 'mangeons', 'mangeait', 'mangeront', 'mangé', 'suis', 'étaient']) {
-        assert.ok(db.prepare('SELECT 1 FROM lexique_verbes WHERE mot=?').get(form), form);
+        assert.ok(db.prepare("SELECT 1 FROM lexique WHERE nature='verbe' AND mot=?").get(form), form);
     }
-    assert.ok(db.prepare("SELECT 1 FROM lexique_noms_communs WHERE mot='voiture'").get());
-    assert.ok(!db.prepare("SELECT 1 FROM lexique_noms_communs WHERE mot='voitures'").get());
-    assert.equal(db.prepare("SELECT nature FROM lexique_prepositions WHERE mot='à cause de'").get().nature, 'préposition');
-    assert.equal(db.prepare("SELECT nature FROM lexique_prepositions WHERE mot='parce que'").get().nature, 'conjonction');
+    assert.ok(db.prepare("SELECT 1 FROM lexique WHERE nature='nom' AND mot='voiture'").get());
+    assert.ok(!db.prepare("SELECT 1 FROM lexique WHERE nature='nom' AND mot='voitures'").get());
+    assert.equal(db.prepare("SELECT nature FROM lexique WHERE mot='à cause de'").get().nature, 'préposition');
+    assert.equal(db.prepare("SELECT nature FROM lexique WHERE mot='parce que'").get().nature, 'conjonction');
+    assert.deepEqual(db.prepare("SELECT nature FROM lexique WHERE mot='marche' ORDER BY nature").all().map(row => row.nature), ['nom', 'verbe']);
+    assert.throws(() => db.prepare("INSERT INTO lexique VALUES ('marche','manuel','nom')").run(), /UNIQUE constraint failed/);
     runtime.close(); runtime = new api.Runtime(path);
     assert.deepEqual(counts(), before);
     runtime.addMemoryComposition(new api.Ref(), 'personne');
@@ -82,16 +87,22 @@ for (const [name, library] of [['SQLite', api], ['RAM', memory]]) {
     });
 }
 
-test('SQLite : les tables, et non la liste embarquée seule, déterminent les mots autorisés', t => {
+test('SQLite : le lexique et la nature déterminent les mots autorisés', t => {
     const dir = mkdtempSync(join(tmpdir(), 'semantic-dictionary-authority-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const path = join(dir, 'memory.sqlite');
     const runtime = new api.Runtime(path), db = new DatabaseSync(path);
     t.after(() => { db.close(); runtime.close(); });
-    db.prepare("DELETE FROM lexique_verbes WHERE mot='manger'").run();
-    assert.throws(() => runtime.addMemoryPhrase(new api.Ref(), 'manger'), /Verbe ou forme conjuguée inconnue/);
-    db.prepare("INSERT INTO lexique_verbes VALUES ('manger','manuel','verbe')").run();
+    db.prepare("DELETE FROM lexique WHERE mot='manger' AND nature='verbe'").run();
+    db.prepare("INSERT INTO lexique VALUES ('manger','manuel','nom') ON CONFLICT DO NOTHING").run();
+    assert.throws(() => runtime.addMemoryPhrase(new api.Ref(), 'manger'), /Verbe ou forme conjuguée inconnue.*lexique.*verbe/);
+    db.prepare("INSERT INTO lexique VALUES ('manger','manuel','verbe')").run();
     assert.doesNotThrow(() => runtime.addMemoryPhrase(new api.Ref(), 'manger'));
+    assert.doesNotThrow(() => runtime.addMemoryComposition(new api.Ref(), 'manger'));
+    db.prepare("INSERT INTO lexique VALUES ('liaisonzyx','manuel','nom')").run();
+    assert.throws(() => runtime.addMemoryPhrase(new api.Ref(), 'parle', ['liaisonzyx', new api.Ref()]), /Préposition ou locution inconnue/);
+    db.prepare("INSERT INTO lexique VALUES ('liaisonzyx','manuel','conjonction')").run();
+    assert.doesNotThrow(() => runtime.addMemoryPhrase(new api.Ref(), 'parle', ['liaisonzyx', new api.Ref()]));
 });
 
 test('Dictionnaire : une base limitée aux infinitifs reçoit les conjugaisons sans doublons', t => {
@@ -103,14 +114,63 @@ test('Dictionnaire : une base limitée aux infinitifs reçoit les conjugaisons s
     db.exec(`CREATE TABLE lexique_verbes(mot TEXT PRIMARY KEY,source TEXT NOT NULL,nature TEXT NOT NULL) WITHOUT ROWID;
         INSERT INTO lexique_verbes VALUES ('manger','lexique-4.15','verbe')`);
     let runtime = new api.Runtime(path);
-    assert.ok(db.prepare("SELECT 1 FROM lexique_verbes WHERE mot='mange'").get());
-    assert.equal(db.prepare("SELECT count(*) AS n FROM lexique_verbes WHERE mot='manger'").get().n, 1);
+    assert.ok(db.prepare("SELECT 1 FROM lexique WHERE mot='mange' AND nature='verbe'").get());
+    assert.equal(db.prepare("SELECT count(*) AS n FROM lexique WHERE mot='manger' AND nature='verbe'").get().n, 1);
     const p = new api.Ref();
     runtime.addMemoryPhrase(p, 'mange');
-    const count = db.prepare('SELECT count(*) AS n FROM lexique_verbes').get().n;
+    const count = db.prepare('SELECT count(*) AS n FROM lexique').get().n;
     runtime.close(); runtime = new api.Runtime(path);
     try {
-        assert.equal(db.prepare('SELECT count(*) AS n FROM lexique_verbes').get().n, count);
+        assert.equal(db.prepare('SELECT count(*) AS n FROM lexique').get().n, count);
         assert.equal(runtime.query(api.select({}, api.phrase(p, 'mange'))).length, 1);
     } finally { runtime.close(); }
+});
+
+function legacyLexicon(db) {
+    db.exec(`CREATE TABLE lexique_verbes(mot TEXT PRIMARY KEY,source TEXT NOT NULL,nature TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE lexique_noms_communs(mot TEXT PRIMARY KEY,source TEXT NOT NULL,nature TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE lexique_prepositions(mot TEXT PRIMARY KEY,source TEXT NOT NULL,nature TEXT NOT NULL) WITHOUT ROWID;
+        INSERT INTO lexique_verbes VALUES ('personnalisezyx','manuel-verbe','verbe'),('manger','manuel','verbe');
+        INSERT INTO lexique_noms_communs VALUES ('personnalisezyx','manuel-nom','nom');
+        INSERT INTO lexique_prepositions VALUES ('liaisonzyx','manuel-liaison','conjonction');`);
+}
+
+test('Migration du lexique : homographes, ajouts et sources conservés, anciennes tables supprimées', t => {
+    const db = new DatabaseSync(':memory:');
+    t.after(() => db.close());
+    legacyLexicon(db);
+    const known = initializeVocabulary(db);
+    assert.ok(known('verbe', 'personnalisezyx'));
+    assert.ok(known('nom', 'personnalisezyx'));
+    assert.ok(known('preposition', 'liaisonzyx'));
+    assert.ok(!known('nom', 'liaisonzyx'));
+    assert.deepEqual(db.prepare("SELECT source,nature FROM lexique WHERE mot='personnalisezyx' ORDER BY nature").all().map(row => ({ ...row })), [
+        { source: 'manuel-nom', nature: 'nom' }, { source: 'manuel-verbe', nature: 'verbe' }
+    ]);
+    assert.equal(db.prepare("SELECT source FROM lexique WHERE mot='manger' AND nature='verbe'").get().source, 'manuel');
+    assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(row => row.name), ['lexique']);
+    const before = db.prepare('SELECT * FROM lexique ORDER BY mot,nature').all();
+    initializeVocabulary(db);
+    assert.deepEqual(db.prepare('SELECT * FROM lexique ORDER BY mot,nature').all(), before);
+});
+
+test('Migration du lexique : coexistence avec la table unifiée et reprise après une erreur', t => {
+    const db = new DatabaseSync(':memory:');
+    t.after(() => db.close());
+    legacyLexicon(db);
+    db.exec(`CREATE TABLE lexique(mot TEXT NOT NULL,source TEXT NOT NULL,nature TEXT NOT NULL,PRIMARY KEY(mot,nature)) WITHOUT ROWID;
+        INSERT INTO lexique VALUES ('personnalisezyx','correction','nom');
+        CREATE TRIGGER reject_migration BEFORE INSERT ON lexique WHEN NEW.mot='liaisonzyx'
+        BEGIN SELECT RAISE(ABORT,'migration refusée'); END;`);
+    const tables = () => db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all();
+    const before = tables();
+    assert.throws(() => initializeVocabulary(db), /migration refusée/);
+    assert.deepEqual(tables(), before);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lexique').get().n, 1);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lexique_verbes').get().n, 2);
+    db.exec('DROP TRIGGER reject_migration');
+    initializeVocabulary(db);
+    assert.equal(db.prepare("SELECT source FROM lexique WHERE mot='personnalisezyx' AND nature='nom'").get().source, 'correction');
+    assert.equal(db.prepare("SELECT count(*) AS n FROM lexique WHERE mot='personnalisezyx'").get().n, 2);
+    assert.deepEqual(tables().map(row => row.name), ['lexique']);
 });

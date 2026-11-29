@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import french from './lexicon/french.json';
 import links from './lexicon/prepositions.json';
 
-export const vocabularyTables = ['lexique_verbes', 'lexique_noms_communs', 'lexique_prepositions'] as const;
+export const vocabularyTables = ['lexique'] as const;
 export type WordKind = 'verbe' | 'nom' | 'preposition';
 export type WordLookup = (kind: WordKind, word: string) => boolean;
 export const normalizeWord = (word: string) => word.normalize('NFC').trim().toLocaleLowerCase('fr').replaceAll('’', "'");
@@ -13,31 +13,42 @@ const lists = {
 };
 export const bundledWordLookup: WordLookup = (kind, word) => lists[kind].has(normalizeWord(word));
 
-// Chargement local, transactionnel et versionné ; les dictionnaires survivent à la RAZ.
+// Chargement local, transactionnel et versionné ; le lexique survit à la RAZ.
 export function initializeVocabulary(db: DatabaseSync): WordLookup {
     const groups = [
-        { table: vocabularyTables[0], source: french.version, words: french.verbes, nature: 'verbe' },
-        { table: vocabularyTables[1], source: french.version, words: french.nomsCommuns, nature: 'nom' },
-        { table: vocabularyTables[2], source: links.version, words: links.prepositions, nature: 'préposition' },
-        { table: vocabularyTables[2], source: links.version, words: links.conjonctions, nature: 'conjonction' }
+        { source: french.version, words: french.verbes, nature: 'verbe' },
+        { source: french.version, words: french.nomsCommuns, nature: 'nom' },
+        { source: links.version, words: links.prepositions, nature: 'préposition' },
+        { source: links.version, words: links.conjonctions, nature: 'conjonction' }
     ];
     db.exec('BEGIN IMMEDIATE');
     try {
+        // Un même mot peut être un nom et un verbe : son identité inclut la nature.
+        db.exec(`CREATE TABLE IF NOT EXISTS lexique (
+            mot TEXT NOT NULL, source TEXT NOT NULL, nature TEXT NOT NULL,
+            PRIMARY KEY(mot,nature)
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS lexique_nature_source ON lexique(nature,source);`);
+        for (const table of ['lexique_verbes', 'lexique_noms_communs', 'lexique_prepositions']) {
+            if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) continue;
+            // Préserver les ajouts manuels et la provenance, y compris les homographes.
+            // En cas de coexistence, une entrée déjà présente dans lexique garde sa source.
+            db.exec(`INSERT INTO lexique(mot,source,nature) SELECT mot,source,nature FROM ${table} WHERE true
+                ON CONFLICT(mot,nature) DO NOTHING;
+                DROP TABLE ${table};`);
+        }
+        const versionLoaded = db.prepare('SELECT 1 FROM lexique WHERE source=? AND nature=? LIMIT 1');
+        const insert = db.prepare('INSERT INTO lexique(mot,source,nature) VALUES (?,?,?) ON CONFLICT(mot,nature) DO NOTHING');
         for (const group of groups) {
-            db.exec(`CREATE TABLE IF NOT EXISTS ${group.table} (
-                mot TEXT PRIMARY KEY, source TEXT NOT NULL, nature TEXT NOT NULL
-            ) WITHOUT ROWID`);
-            if (db.prepare(`SELECT 1 FROM ${group.table} WHERE source=? AND nature=? LIMIT 1`).get(group.source, group.nature)) continue;
-            const insert = db.prepare(`INSERT INTO ${group.table}(mot,source,nature) VALUES (?,?,?)
-                ON CONFLICT(mot) DO UPDATE SET source=excluded.source,nature=excluded.nature`);
+            if (versionLoaded.get(group.source, group.nature)) continue;
             for (const word of group.words) insert.run(normalizeWord(word), group.source, group.nature);
         }
         db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
     const statements = {
-        verbe: db.prepare('SELECT 1 FROM lexique_verbes WHERE mot=?'),
-        nom: db.prepare('SELECT 1 FROM lexique_noms_communs WHERE mot=?'),
-        preposition: db.prepare('SELECT 1 FROM lexique_prepositions WHERE mot=?')
+        verbe: db.prepare("SELECT 1 FROM lexique WHERE mot=? AND nature='verbe'"),
+        nom: db.prepare("SELECT 1 FROM lexique WHERE mot=? AND nature='nom'"),
+        preposition: db.prepare("SELECT 1 FROM lexique WHERE mot=? AND nature IN ('préposition','conjonction')")
     };
     return (kind, word) => !!statements[kind].get(normalizeWord(word));
 }
@@ -47,8 +58,8 @@ function checkWord(kind: WordKind, word: unknown, known: WordLookup): void {
     if (valid) return;
     const message = kind === 'verbe' ? 'Verbe ou forme conjuguée inconnue' :
         kind === 'nom' ? 'Nom commun inconnu ou non singulier' : 'Préposition ou locution inconnue';
-    const table = vocabularyTables[kind === 'verbe' ? 0 : kind === 'nom' ? 1 : 2];
-    throw new Error(`${message} : « ${String(word)} ». Consultez ${table}.`);
+    const nature = kind === 'preposition' ? "'préposition' ou 'conjonction'" : `'${kind}'`;
+    throw new Error(`${message} : « ${String(word)} ». Consultez lexique (nature ${nature}).`);
 }
 
 function checkName(kind: 'verbe' | 'nom', value: unknown, known: WordLookup): void {

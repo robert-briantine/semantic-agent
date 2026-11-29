@@ -8,9 +8,7 @@ const { exampleScripts } = require('../dist/example-scripts');
 const french = require('../dist/lexicon/french.json');
 const links = require('../dist/lexicon/prepositions.json');
 const lexicalCounts = {
-    lexique_verbes: french.verbes.length,
-    lexique_noms_communs: french.nomsCommuns.length,
-    lexique_prepositions: new Set([...links.prepositions, ...links.conjonctions]).size
+    lexique: french.verbes.length + french.nomsCommuns.length + links.prepositions.length + links.conjonctions.length
 };
 
 async function startServer(t) {
@@ -49,12 +47,12 @@ async function startServer(t) {
     }) };
 }
 
-test('SQLite : les onze tables, dont les dictionnaires chargés, sont consultables avant toute exécution', async t => {
+test('SQLite : les neuf tables, dont le lexique chargé, sont consultables avant toute exécution', async t => {
     const { request, query } = await startServer(t);
     const response = await request('/api/database/tables');
     assert.equal(response.status, 200);
     const { tables } = await response.json();
-    assert.deepEqual(tables.map(table => table.name), ['Complement', 'agent_calls', 'compositions', 'fact_arguments', 'lexique_noms_communs', 'lexique_prepositions', 'lexique_verbes', 'phrases', 'primitive_values', 'refs', 'saved_scripts']);
+    assert.deepEqual(tables.map(table => table.name), ['Complement', 'agent_calls', 'compositions', 'fact_arguments', 'lexique', 'phrases', 'primitive_values', 'refs', 'saved_scripts']);
     for (const table of tables) {
         assert.equal(table.rowCount, lexicalCounts[table.name] ?? (table.name === 'saved_scripts' ? exampleScripts.length : 0));
         assert.ok(table.sql.startsWith('CREATE TABLE'));

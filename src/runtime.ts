@@ -190,7 +190,7 @@ export class Runtime {
         CREATE TABLE IF NOT EXISTS phrases(id INTEGER PRIMARY KEY, subject TEXT NOT NULL,name TEXT NOT NULL,complements TEXT NOT NULL,value TEXT NOT NULL,qualifier TEXT,
             owner_type TEXT CHECK(owner_type IN ('composition','phrase')),owner_id INTEGER,
             CHECK((owner_type IS NULL) = (owner_id IS NULL)));`);
-        this.wordKnown=initializeVocabulary(this.db);
+        try {this.wordKnown=initializeVocabulary(this.db);} catch(error) {this.db.close();throw error;}
         const legacyTables = ['compositions','phrases'].filter(table => !this.db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name=?').get(table,'qualifier'));
         if(legacyTables.length) this.transaction(()=>{
             for(const table of legacyTables) {

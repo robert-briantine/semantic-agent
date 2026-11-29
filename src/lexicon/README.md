@@ -34,13 +34,13 @@ la mise à jour automatique des anciennes bases limitées aux infinitifs.
 Le fichier indique la version, l'URL et le SHA-256 du fichier source.
 Il s'agit d'un vocabulaire fini : un mot français rare ou récent peut manquer.
 Les noms propres et les valeurs textuelles des faits ne sont pas contrôlés
-par ces listes. Les qualificatifs restent libres : aucune quatrième table
-d'adjectifs/adverbes n'est créée.
+par ces listes. Les qualificatifs restent libres : aucune catégorie
+d'adjectifs/adverbes n'est chargée.
 
 `prepositions.json` conserve les 140 prépositions et locutions proposées dans
 le projet. Les 8 conjonctions déjà utilisées pour les propositions imbriquées
 sont conservées séparément dans ce fichier et identifiées par
-`nature = 'conjonction'` dans `lexique_prepositions`.
+`nature = 'conjonction'` dans la table unique `lexique`.
 
 ## Régénérer
 
@@ -54,5 +54,9 @@ npm run build
 Le téléchargement est réservé à cet import explicite. L'application charge les
 JSON inclus dans le dépôt ; aucune connexion réseau n'est nécessaire au démarrage.
 Une nouvelle version des données doit changer `version` pour être intégrée aux
-tables existantes. Les mots supplémentaires saisis dans une table ne sont pas
-supprimés par cet import. Les trois tables sont exclues de la RAZ.
+entrées existantes. Les mots supplémentaires ne sont pas supprimés par cet import.
+La table `lexique(mot, source, nature)` utilise une clé primaire `(mot, nature)`
+pour conserver les catégories multiples d’un même mot. Les anciennes tables
+`lexique_verbes`, `lexique_noms_communs` et `lexique_prepositions` sont fusionnées
+puis supprimées dans une transaction, en conservant ajouts manuels et provenance.
+La table `lexique` est exclue de la RAZ.
