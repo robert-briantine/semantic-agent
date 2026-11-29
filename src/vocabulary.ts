@@ -79,7 +79,7 @@ function checkName(kind: 'verbe' | 'nom', value: unknown, known: WordLookup): vo
 function complement(value: unknown, known: WordLookup): void {
     if (Array.isArray(value) && value.length === 2 && value[0] === 'var' && typeof value[1] === 'string') return;
     if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' &&
-        !['not', 'and', 'or'].includes(value[0])) {
+        !['not', 'and', 'or', 'subject'].includes(value[0])) {
         checkWord('preposition', value[0], known);
         validateVocabulary(value[1], known);
     } else validateVocabulary(value, known);

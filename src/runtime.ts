@@ -74,7 +74,7 @@ export function getRefs(x:unknown,set:Set<Ref>,visited=new WeakSet<object>()):vo
 type Scope = Map<string,{value:string; type:keyof VariableTypes; phraseId?:string}>;
 // Les tuples de deux éléments représentant une expression restent des éléments nus.
 function isKeywordComplement(value:unknown):value is [string, unknown] {
-    return Array.isArray(value) && value.length===2 && typeof value[0]==='string' && !['var','not','and','or'].includes(value[0]);
+    return Array.isArray(value) && value.length===2 && typeof value[0]==='string' && !['var','not','and','or','subject'].includes(value[0]);
 }
 type Primitive = string | number | boolean;
 function getPrimitives(x:unknown, values=new Set<Primitive>(), visited=new WeakSet<object>()):Set<Primitive> {
@@ -132,19 +132,25 @@ class Compiler {
         }
         return {scope,from};
     }
-    term(x:any,s:Scope):string {
+    term(x:any,s:Scope,projectSubjects=true):string {
         if(Array.isArray(x)) {
             if(x[0]==='composition'&&x.length===4&&x[3]===undefined)x=x.slice(0,3);
             if(x[0]==='var'&&x.length===2&&s.has(x[1])) return s.get(x[1])!.value;
+            if(x[0]==='subject'&&x.length===2) {
+                const target=this.term(x[1],s,projectSubjects);
+                if(!projectSubjects)return `json_array(json(${this.param('subject')}),json(${target}))`;
+                return `COALESCE(CASE WHEN json_extract(${target},'$[0]') IN ('phrase','composition') THEN (${target} -> '$[1]') END,${this.param(undefined)})`;
+            }
             if((x[0]==='composition'||x[0]==='phrase')&&x.length>=3) {
-                const terms=[this.param(x[0]),this.term(x[1],s),this.param(x[2]),...x.slice(3).map((child:any)=>this.term(child,s))];
+                const terms=[this.param(x[0]),this.term(x[1],s,projectSubjects),this.param(x[2]),...x.slice(3).map((child:any)=>this.term(child,s,projectSubjects))];
                 return `json_array(${terms.map(term=>`json(${term})`).join(',')})`;
             }
             if((x[0]==='all'||x[0]==='exists')&&x.length===3&&x[1]&&typeof x[1]==='object'&&!Array.isArray(x[1])) {
                 const local=new Map(s);for(const k of Object.keys(x[1]))local.delete(k);
-                return `json_array(json(${this.param(x[0])}),json(${this.param(x[1])}),json(${this.term(x[2],local)}))`;
+                return `json_array(json(${this.param(x[0])}),json(${this.param(x[1])}),json(${this.term(x[2],local,false)}))`;
             }
-            return `json_array(${x.map((e:any)=>`json(${this.term(e,s)})`).join(',')})`;
+            const quoted=['not','and','or','=>','=','contient','switchCase'].includes(x[0]);
+            return `json_array(${x.map((e:any)=>`json(${this.term(e,s,quoted?false:projectSubjects)})`).join(',')})`;
         }
         return this.param(x);
     }
@@ -159,6 +165,7 @@ class Compiler {
                 const cases=e[1].map((branch:any)=>`WHEN ${this.expr(branch[1],s)} THEN ${this.expr(branch[2],s)}`).join(' ');
                 return `(CASE ${cases} ELSE ${this.expr(e[2],s)} END)`;
             }
+            case 'subject':return `(${this.term(e,s)}=${this.param(true)})`;
             case '=':return `(${this.term(e[1],s)} = ${this.term(e[2],s)})`;
             case 'composition':return `EXISTS (SELECT 1 FROM compositions c WHERE c.owner_type IS NULL AND ${this.compositionPredicate(e[2])} AND c.ref=${this.term(e[1],s)} AND c.of_value=${this.term(e[3],s)})`;
             case 'phrase':{

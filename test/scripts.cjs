@@ -343,7 +343,7 @@ test('Catalogue : scripts sans fonctions, autonomes et idempotents, sans résidu
             f002: [['Bob', 'Chloé']],
             f003: [['Ana', 'Bruno', 'Clara']],
             f004: [[{}], []],
-            f005: [['Ana', 'Bruno'], [{}]],
+            f005: [['Ana', 'Bruno'], [{}], ['Voiture pédagogique']],
             f006: [['Ana']],
             f007: [['Ana'], [{}], []],
             f008: [['Clara']],

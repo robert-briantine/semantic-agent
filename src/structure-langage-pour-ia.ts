@@ -1,3 +1,4 @@
+import { extractSubject } from './subject';
 import { collectPhrases, collectCompositions, normalizeFactTuples } from './phrase-storage';
 import { validateVocabulary } from './vocabulary';
 import { validateComplementUsage } from './validate-complements';
@@ -93,6 +94,9 @@ export type Composition<T extends Variables = {}> = [
 
 // Quantification
 
+/** Projection du premier élément d’une phrase ou d’une composition. */
+export type Subject<T extends Variables = {}> = ["subject", Expression<T> | Variable<T>];
+
 export type Q<
     T extends Variables,
     Parent extends Variables = {}
@@ -117,6 +121,7 @@ export type Expression<T extends Variables = {}> =
     | ["contient", Variable<T>, Complement<T> | NomCommun]
     | Phrase<T>
     | Composition<T>
+    | Subject<T>
     | [
         "all" | "exists",
         Variables,
@@ -180,6 +185,12 @@ export function eq<
 }
 
 // Helper composition
+
+export function subject<const E extends Expression<any> | Variable<any>>(expression: E): ["subject", E] {
+    const value: ["subject", E] = ["subject", expression];
+    validateComplementUsage(value);
+    return value;
+}
 
 export function composition<const R extends Element<any> | string | number, const N extends Composition[2]>(ref: R, name: N): ["composition", R, N];
 export function composition<const R extends Element<any> | string | number, const N extends Composition[2], const O extends Element<any> | undefined>(ref: R, name: N, of: O): O extends undefined ? ["composition", R, N] : ["composition", R, N, O];
@@ -588,7 +599,8 @@ function equal(
 
 function resolve(
     value: unknown,
-    binding: Binding
+    binding: Binding,
+    projectSubjects = true
 ): unknown {
 
     if (Array.isArray(value)) {
@@ -602,6 +614,11 @@ function resolve(
         ) {
 
             return binding.get(value[1]);
+        }
+
+        if (value[0] === 'subject' && value.length === 2) {
+            const target = resolve(value[1], binding, projectSubjects);
+            return projectSubjects ? extractSubject(target) : ['subject', target];
         }
 
         // Protection des variables locales
@@ -624,17 +641,16 @@ function resolve(
             return [
                 value[0],
                 value[1],
-                resolve(value[2], local)
+                resolve(value[2], local, false)
             ];
         }
 
         if ((value[0] === "composition" || value[0] === "phrase") && value.length >= 3) {
-            return [value[0], resolve(value[1], binding), value[2], ...value.slice(3).map(child => resolve(child, binding))];
+            return [value[0], resolve(value[1], binding, projectSubjects), value[2], ...value.slice(3).map(child => resolve(child, binding, projectSubjects))];
         }
 
-        return value.map(
-            e => resolve(e, binding)
-        );
+        const quoted = ['not', 'and', 'or', '=>', '=', 'contient', 'switchCase'].includes(value[0]);
+        return value.map(e => resolve(e, binding, quoted ? false : projectSubjects));
     }
 
     return value;
@@ -734,6 +750,9 @@ function evaluate(
                 if (evaluate(condition, b, d, types)) return evaluate(result, b, d, types);
             }
             return evaluate(e[2], b, d, types);
+
+        case "subject":
+            return resolve(e, b) === true;
 
         case "=":
 

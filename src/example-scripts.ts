@@ -164,9 +164,14 @@ print(query(select({}, false)));`)
         mode: "write",
         code: autonomous({ refs: [...general.refs, "voitureExemple"], setup: general.setup + `
 addMemoryComposition(voitureExemple, ["voiture", "course"]);
-addMemoryComposition(voitureExemple, "rapide");` }, `// Résultats attendus : Ana et Bruno, puis [{}] pour une voiture de course rapide.
+addMemoryComposition(voitureExemple, "rapide");
+addMemoryComposition("Voiture pédagogique", "Nom", voitureExemple);` }, `// Résultats attendus : Ana et Bruno, puis [{}], puis Voiture pédagogique grâce au sujet extrait.
 // La liste contient des noms communs ; la propriété rapide est une composition séparée.`, `print(query(select({ nom: "string" }, exists({ p: "Ref" }, and(composition(variable("p"), "exemple", jeu), composition(variable("nom"), "Nom", variable("p")), composition(variable("p"), "Actif"))))));
-print(query(select({}, and(composition(voitureExemple, ["voiture", "course"]), composition(voitureExemple, "rapide")))));`)
+print(query(select({}, and(composition(voitureExemple, ["voiture", "course"]), composition(voitureExemple, "rapide")))));
+print(query(select({ nom: "string" }, exists({ c: "Composition" }, and(
+    contient(variable("c"), "voiture"), eq(subject(variable("c")), voitureExemple),
+    composition(variable("nom"), "Nom", subject(variable("c")))
+)))));`)
     },
     {
         id: "34051f3e-b387-4adb-928d-d0d384a1f006",
@@ -347,7 +352,7 @@ print(query(select({ nom: "string" }, exists({ rapport: "Ref", c: "complements" 
 
 // La console et l’agent reçoivent exactement les mêmes scripts autonomes.
 export function renderExampleScripts(): string {
-    const imports = 'import { Ref, variable, composition, phrase, contient, all, exists, and, or, not, implies, switchCase, eq, select, query, addMemoryPhrase, addMemoryComposition, deleteReferences, print } from "./structure-langage-pour-ia";';
+    const imports = 'import { Ref, variable, subject, composition, phrase, contient, all, exists, and, or, not, implies, switchCase, eq, select, query, addMemoryPhrase, addMemoryComposition, deleteReferences, print } from "./structure-langage-pour-ia";';
     const sections = exampleScripts.map(script => '// ' + script.name + '\n// Mode : ' + script.mode + '. Chaque bloc représente un appel indépendant.\n{\n' + script.code + '\n}');
     return '// Fichier généré depuis src/example-scripts.ts par scripts/build-examples.cjs.\n'
         + '// Chaque exemple prépare ses données, affiche son résultat puis supprime ses données.\n'

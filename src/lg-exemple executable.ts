@@ -1,7 +1,7 @@
 // Fichier généré depuis src/example-scripts.ts par scripts/build-examples.cjs.
 // Chaque exemple prépare ses données, affiche son résultat puis supprime ses données.
 // Données fictives : choisir un bloc et adapter la traduction à la demande réelle.
-import { Ref, variable, composition, phrase, contient, all, exists, and, or, not, implies, switchCase, eq, select, query, addMemoryPhrase, addMemoryComposition, deleteReferences, print } from "./structure-langage-pour-ia";
+import { Ref, variable, subject, composition, phrase, contient, all, exists, and, or, not, implies, switchCase, eq, select, query, addMemoryPhrase, addMemoryComposition, deleteReferences, print } from "./structure-langage-pour-ia";
 
 // Exemple switchCase — 1. Insertion
 // Mode : write. Chaque bloc représente un appel indépendant.
@@ -147,7 +147,7 @@ print(query(select({}, false)));
 // Mode : write. Chaque bloc représente un appel indépendant.
 {
 // Script autonome et idempotent : aucune préparation préalable.
-// Résultats attendus : Ana et Bruno, puis [{}] pour une voiture de course rapide.
+// Résultats attendus : Ana et Bruno, puis [{}], puis Voiture pédagogique grâce au sujet extrait.
 // La liste contient des noms communs ; la propriété rapide est une composition séparée.
 // Le jeu privé isole la démonstration des données déjà présentes.
 const jeu = new Ref();
@@ -184,10 +184,15 @@ try {
     addMemoryPhrase(brunoExemple, "transmet", objetExemple, ["depuis", bureauExemple]);
     addMemoryComposition(voitureExemple, ["voiture", "course"]);
     addMemoryComposition(voitureExemple, "rapide");
+    addMemoryComposition("Voiture pédagogique", "Nom", voitureExemple);
 
     // Afficher le résultat avant de nettoyer.
     print(query(select({ nom: "string" }, exists({ p: "Ref" }, and(composition(variable("p"), "exemple", jeu), composition(variable("nom"), "Nom", variable("p")), composition(variable("p"), "Actif"))))));
     print(query(select({}, and(composition(voitureExemple, ["voiture", "course"]), composition(voitureExemple, "rapide")))));
+    print(query(select({ nom: "string" }, exists({ c: "Composition" }, and(
+        contient(variable("c"), "voiture"), eq(subject(variable("c")), voitureExemple),
+        composition(variable("nom"), "Nom", subject(variable("c")))
+    )))));
 } finally {
     // Nettoyer uniquement les références créées par ce script, même en cas d’erreur.
     deleteReferences([jeu, anaExemple, brunoExemple, claraExemple, objetExemple, tableExemple, bureauExemple, voitureExemple]);

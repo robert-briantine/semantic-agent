@@ -1,3 +1,5 @@
+import { literalSubject } from './subject';
+
 const stringComplementError = 'Chaîne interdite comme complément : utilisez une Ref typée avec addMemoryComposition (par exemple objet, "Rapport").';
 
 type Scope = Readonly<Record<string, string>>;
@@ -6,7 +8,8 @@ const isVariable = (value: unknown): value is ['var', string] =>
     Array.isArray(value) && value.length === 2 && value[0] === 'var' && typeof value[1] === 'string';
 
 function validateValue(value: unknown, scope: Scope): void {
-    if (typeof value === 'string' || (isVariable(value) && scope[value[1]] === 'string')) {
+    const projected = literalSubject(value);
+    if (typeof projected === 'string' || (isVariable(projected) && variableType(scope, projected[1]) === 'string')) {
         throw new Error(stringComplementError);
     }
     validateComplementUsage(value, scope);
@@ -14,7 +17,7 @@ function validateValue(value: unknown, scope: Scope): void {
 
 function validateComplement(value: unknown, scope: Scope): void {
     if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' &&
-        !['var', 'not', 'and', 'or'].includes(value[0])) {
+        !['var', 'not', 'and', 'or', 'subject'].includes(value[0])) {
         validateValue(value[1], scope);
     } else validateValue(value, scope);
 }
@@ -29,6 +32,11 @@ export function validateComplementUsage(value: unknown, scope: Scope = {}): void
         }
         if (value[0] === 'est' && value.length >= 3) {
             throw new Error('Expression « est » remplacée : utilisez composition(...) ou ["composition", ...].');
+        }
+        if (value[0] === 'subject') {
+            if (value.length !== 2) throw new Error('subject attend exactement une expression.');
+            validateComplementUsage(value[1], scope);
+            return;
         }
         if (isVariable(value)) return;
         if ((value[0] === 'all' || value[0] === 'exists') && value.length === 3 &&

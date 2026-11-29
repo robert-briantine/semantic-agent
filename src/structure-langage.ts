@@ -74,6 +74,9 @@ export type Composition<T extends Variables = {}> = [
     "composition", Element<T> | string | number, NomCommun | NomCommun[], Element<T>?
 ];
 
+/** Projection du premier élément d’une phrase ou d’une composition. */
+export type Subject<T extends Variables = {}> = ["subject", Expression<T> | Variable<T>];
+
 export type Q<T extends Variables, Parent extends Variables = {}> = [
     "all" | "exists", T, Expression<Omit<Parent, keyof T> & T>
 ];
@@ -91,6 +94,7 @@ export type Expression<T extends Variables = {}> =
     | ["contient", Variable<T>, Complement<T> | NomCommun]
     | Phrase<T>
     | Composition<T>
+    | Subject<T>
     | ["all" | "exists", Variables, Expression<any>];
 
 export type Prop<T extends Variables = {}> = Expression<T>;
@@ -146,6 +150,12 @@ export function switchCase<const Cases extends ["=>", Expression<any>, Expressio
 export function eq<const A extends Element<any>, const B extends Element<any>>(a: A, b: B): ["=", A, B] {
     return ["=", a, b];
 }
+export function subject<const E extends Expression<any> | Variable<any>>(expression: E): ["subject", E] {
+    const value: ["subject", E] = ["subject", expression];
+    validateComplementUsage(value);
+    return value;
+}
+
 export function composition<const R extends Element<any> | string | number, const N extends Composition[2]>(ref: R, name: N): ["composition", R, N];
 export function composition<const R extends Element<any> | string | number, const N extends Composition[2], const O extends Element<any> | undefined>(ref: R, name: N, of: O): O extends undefined ? ["composition", R, N] : ["composition", R, N, O];
 export function composition(ref: Element<any> | string | number, name: Composition[2], of?: Element<any>): Composition<any> {

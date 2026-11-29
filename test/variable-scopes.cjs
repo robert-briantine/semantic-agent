@@ -33,6 +33,15 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             const typed: Query<{ parent: "Ref" }, typeof captured> = ["select", { parent: "Ref" }, captured];
             const typedParent: Ref = query(typed)[0].parent;
             const contained: Composition = query(select({ c: "Composition" }, contient(variable("c"), "voiture")))[0].c;
+            const projection: Subject = subject(phrase(new Ref(), "dort"));
+            const rawProjection: Expression = ["subject", ["composition", new Ref(), ["voiture", "course"]]];
+            const extracted: Ref = query(select({ c: "Composition", ref: "Ref" }, eq(variable("ref"), subject(variable("c")))))[0].ref;
+            // @ts-expect-error subject attend une expression ou une variable, pas une Ref brute.
+            subject(new Ref());
+            // @ts-expect-error Les chaînes seules ne sont pas des expressions.
+            subject("texte");
+            // @ts-expect-error La variable doit être déclarée, même dans une projection.
+            select({}, eq(subject(variable("absent")), new Ref()));
             function previousUnion(target: Complements | Variable<{ c: "complements" }>, element: Complement) {
                 return contient(target, element);
             }
@@ -78,7 +87,7 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             // @ts-expect-error Query avec une expression précise conserve la vérification.
             const invalid: Query<{}, typeof captured> = ["select", {}, captured];
         `;
-        const imports = 'Ref, Query, Expression, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, variable, eq, and, not, quantification';
+        const imports = 'Ref, Query, Expression, Subject, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, subject, variable, eq, and, not, quantification';
         const variants = [
             ['monaco', 'export {};'],
             ['sqlite', `import { ${imports} } from ${JSON.stringify(resolve('src/structure-langage-runtime'))};`],
