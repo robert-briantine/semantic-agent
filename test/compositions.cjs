@@ -59,6 +59,40 @@ for (const [name, api] of [['SQLite', sql], ['RAM', ram]]) test(`${name} : compo
     assert.throws(() => db.query(select({ c: 'Composition' }, composition(v('missing'), 'personne'))), /Variable non déclarée/);
 });
 
+for (const [name, api] of [['SQLite', sql], ['RAM', ram]]) test(`${name} : noms composés ordonnés, tous les mots contrôlés et propriétés séparées`, t => {
+    const db = name === 'SQLite' ? new sql.Runtime(':memory:') : ram;
+    if (name === 'RAM') ram.clearMemory();
+    t.after(() => name === 'SQLite' ? db.close() : ram.clearMemory());
+    const { Ref, composition, phrase, select, variable: v, and, eq } = api;
+    const car = new Ref(), alice = new Ref();
+    for (const noun of ['voiture', ['voiture'], ['voiture', 'course'], ['voiture', 'course', 'automobile']]) {
+        assert.deepEqual(db.addMemoryComposition(car, noun), composition(car, noun));
+        assert.deepEqual(db.query(select({ p: 'Ref' }, composition(v('p'), noun))), [{ p: car }]);
+    }
+    db.addMemoryComposition(car, 'rapide');
+    assert.deepEqual(db.query(select({ p: 'Ref' }, and(composition(v('p'), ['voiture', 'course']), composition(v('p'), 'rapide')))), [{ p: car }]);
+    assert.deepEqual(db.query(select({}, composition(car, ['course', 'voiture']))), []);
+    assert.deepEqual(db.query(select({}, composition(car, ['voiture', 'course', 'course']))), []);
+    const report = composition(car, ['voiture', 'course', 'automobile']);
+    db.addMemoryPhrase(alice, 'pense', report);
+    assert.deepEqual(db.query(select({ c: 'Composition' }, phrase(alice, 'pense', v('c')))), [{ c: report }]);
+    assert.deepEqual(db.query(select({ c: 'Composition' }, eq(v('c'), report))), [{ c: report }]);
+    for (const invalid of [['voiture', 'rapidement'], ['voiture', 'course', 'nomcommuninconnuzyx'], ['voiture', 12], ['voiture', ['course']], ['composition', 'voiture', 'course', undefined]]) {
+        assert.throws(() => db.addMemoryComposition(car, invalid), /Nom commun inconnu/);
+        assert.throws(() => db.query(select({}, composition(car, invalid))), /Nom commun inconnu/);
+    }
+    assert.throws(() => db.addMemoryComposition(car, []), /liste de noms communs ne peut pas être vide/);
+    // Les listes de noms ne deviennent ni des variables, ni des faits imbriqués.
+    for (const noun of [['var', 'course'], ['composition', 'voiture', 'course'], ['phrase', 'voiture', 'course'], ['est', 'voiture', 'course'], ['fait', 'voiture', 'course']]) {
+        db.addMemoryComposition(car, noun);
+        const fact = composition(car, noun);
+        db.addMemoryPhrase(alice, 'dit', fact);
+        assert.deepEqual(db.query(select({ c: 'Composition', course: 'number' }, eq(v('c'), fact))), [{ c: fact, course: undefined }]);
+        assert.deepEqual(db.query(select({ course: 'number' }, phrase(alice, 'dit', fact))), [{ course: undefined }]);
+    }
+    assert.deepEqual(db.query(select({ c: 'Composition' }, composition(car, 'voiture'))), [{ c: undefined }]);
+});
+
 test('SQLite : compositions et phrases dépendantes dédupliquées, persistantes et supprimées ensemble', t => {
     const dir = mkdtempSync(join(tmpdir(), 'semantic-composition-')), path = join(dir, 'memory.sqlite');
     t.after(() => rmSync(dir, { recursive: true, force: true }));

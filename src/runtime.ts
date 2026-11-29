@@ -23,14 +23,18 @@ const pack = (x:unknown) => JSON.stringify(encode(x));
 function nameParts(name: string | [string, string]): [string, string | null] {
     return typeof name === 'string' ? [name, null] : name;
 }
+function compositionNameParts(name: Composition[2]): [string, number] {
+    return Array.isArray(name) ? [JSON.stringify(name), 1] : [name, 0];
+}
 const nameIndexes = `
-    CREATE INDEX IF NOT EXISTS comp_lookup ON compositions(name,ref,of_value,qualifier);
-    CREATE INDEX IF NOT EXISTS comp_reverse ON compositions(name,of_value,ref,qualifier);
+    CREATE INDEX IF NOT EXISTS comp_lookup ON compositions(name,name_is_list,ref,of_value);
+    CREATE INDEX IF NOT EXISTS comp_reverse ON compositions(name,name_is_list,of_value,ref);
     CREATE INDEX IF NOT EXISTS phrase_lookup ON phrases(name,subject,complements,qualifier);
     CREATE INDEX IF NOT EXISTS phrase_reverse ON phrases(name,complements,subject,qualifier);`;
 function decode(x:any):any {
     if (Array.isArray(x)) {
-        const values = x.map(decode);
+        const isFact=['composition','phrase','est','fait'].includes(x[0])&&x.length>=3;
+        const values = x.map((child,index)=>isFact&&index===2?child:decode(child));
         if (values[0] === 'fait' && values.length >= 3) values[0] = 'phrase';
         if (values[0] === 'est' && values.length >= 3) values[0] = 'composition';
         if (values[0] === 'composition' && values.length===4 && values[3]===undefined) values.pop();
@@ -41,11 +45,11 @@ function decode(x:any):any {
         if ('$ref' in x) return new Ref(x.$ref);
         if ('$phrase' in x) {
             // Ancienne représentation : conserver les identités et les contenus.
-            const [subject,name,complements] = x.$phrase.map(decode);
+            const [subject,name,complements] = x.$phrase.map((child:any,index:number)=>index===1?child:decode(child));
             return ['phrase', subject, name, ...(complements ?? [])];
         }
         if ('$composition' in x) {
-            const [ref,name,of]=x.$composition.map(decode);
+            const [ref,name,of]=x.$composition.map((child:any,index:number)=>index===1?child:decode(child));
             return of===undefined?['composition',ref,name]:['composition',ref,name,of];
         }
         return Object.fromEntries(Object.entries(x).map(([k,v])=>[k,decode(v)]));
@@ -57,6 +61,8 @@ export function validateVariables(x:unknown, scope=new Set<string>()):void {
         if (x[0]==='var' && x.length===2 && typeof x[1]==='string') { if (!scope.has(x[1])) throw new Error('Variable non déclarée : '+x[1]); }
         else if ((x[0]==='all'||x[0]==='exists') && x.length===3 && x[1] && typeof x[1]==='object' && !Array.isArray(x[1])) {
             validateVariables(x[2],new Set([...scope,...Object.keys(x[1])]));
+        } else if ((x[0]==='composition'||x[0]==='phrase') && x.length>=3) {
+            validateVariables(x[1],scope);for(const child of x.slice(3))validateVariables(child,scope);
         } else for (const e of x) validateVariables(e,scope);
     }
 }
@@ -104,6 +110,10 @@ class Compiler {
         const [text,qualifier]=nameParts(name);
         return `${alias}.name=${this.rawParam(text)} AND ${alias}.qualifier IS ${this.rawParam(qualifier)}`;
     }
+    compositionPredicate(name:Composition[2]):string {
+        const [text,isList]=compositionNameParts(name);
+        return `c.name=${this.rawParam(text)} AND c.name_is_list=${isList}`;
+    }
     domains(names:Variables,parent:Scope):{scope:Scope,from:string[]} {
         const scope=new Map(parent),from:string[]=[];
         for(const [name,type] of Object.entries(names)) {
@@ -125,6 +135,10 @@ class Compiler {
         if(Array.isArray(x)) {
             if(x[0]==='composition'&&x.length===4&&x[3]===undefined)x=x.slice(0,3);
             if(x[0]==='var'&&x.length===2&&s.has(x[1])) return s.get(x[1])!.value;
+            if((x[0]==='composition'||x[0]==='phrase')&&x.length>=3) {
+                const terms=[this.param(x[0]),this.term(x[1],s),this.param(x[2]),...x.slice(3).map((child:any)=>this.term(child,s))];
+                return `json_array(${terms.map(term=>`json(${term})`).join(',')})`;
+            }
             if((x[0]==='all'||x[0]==='exists')&&x.length===3&&x[1]&&typeof x[1]==='object'&&!Array.isArray(x[1])) {
                 const local=new Map(s);for(const k of Object.keys(x[1]))local.delete(k);
                 return `json_array(json(${this.param(x[0])}),json(${this.param(x[1])}),json(${this.term(x[2],local)}))`;
@@ -145,7 +159,7 @@ class Compiler {
                 return `(CASE ${cases} ELSE ${this.expr(e[2],s)} END)`;
             }
             case '=':return `(${this.term(e[1],s)} = ${this.term(e[2],s)})`;
-            case 'composition':return `EXISTS (SELECT 1 FROM compositions c WHERE c.owner_type IS NULL AND ${this.predicate('c',e[2])} AND c.ref=${this.term(e[1],s)} AND c.of_value=${this.term(e[3],s)})`;
+            case 'composition':return `EXISTS (SELECT 1 FROM compositions c WHERE c.owner_type IS NULL AND ${this.compositionPredicate(e[2])} AND c.ref=${this.term(e[1],s)} AND c.of_value=${this.term(e[3],s)})`;
             case 'phrase':{
                 const binding=e.length===4 && Array.isArray(e[3]) && e[3][0]==='var' && e[3].length===2 ? s.get(e[3][1]) : undefined;
                 return `EXISTS (SELECT 1 FROM phrases f WHERE f.owner_type IS NULL AND ${this.predicate('f',e[2])} AND f.subject=${this.term(e[1],s)} AND f.complements=${this.term(binding?.type==='complements'?e[3]:e.slice(3),s)})`;
@@ -184,30 +198,43 @@ export class Runtime {
     constructor(path:string) {
         this.db=new DatabaseSync(path);this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA recursive_triggers=ON;
         CREATE TABLE IF NOT EXISTS refs(value TEXT PRIMARY KEY);
-        CREATE TABLE IF NOT EXISTS compositions(id INTEGER PRIMARY KEY, ref TEXT NOT NULL,name TEXT NOT NULL,of_value TEXT NOT NULL, value TEXT NOT NULL,qualifier TEXT,
+        CREATE TABLE IF NOT EXISTS compositions(id INTEGER PRIMARY KEY, ref TEXT NOT NULL,name TEXT NOT NULL,of_value TEXT NOT NULL, value TEXT NOT NULL,
+            name_is_list INTEGER NOT NULL DEFAULT 0 CHECK(name_is_list IN (0,1)),
             owner_type TEXT CHECK(owner_type IN ('composition','phrase')),owner_id INTEGER,
             CHECK((owner_type IS NULL) = (owner_id IS NULL)));
         CREATE TABLE IF NOT EXISTS phrases(id INTEGER PRIMARY KEY, subject TEXT NOT NULL,name TEXT NOT NULL,complements TEXT NOT NULL,value TEXT NOT NULL,qualifier TEXT,
             owner_type TEXT CHECK(owner_type IN ('composition','phrase')),owner_id INTEGER,
             CHECK((owner_type IS NULL) = (owner_id IS NULL)));`);
         try {this.wordKnown=initializeVocabulary(this.db);} catch(error) {this.db.close();throw error;}
-        const legacyTables = ['compositions','phrases'].filter(table => !this.db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name=?').get(table,'qualifier'));
-        if(legacyTables.length) this.transaction(()=>{
-            for(const table of legacyTables) {
-                if(this.db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name=?').get(table,'qualifier')) continue;
-                const path = table==='compositions' ? '$."$composition"[1]' : '$."$phrase"[1]';
-                this.db.exec(`ALTER TABLE ${table} ADD COLUMN qualifier TEXT`);
-                // Le JSON complet est la source du nom original, même s'il contient des guillemets.
-                this.db.prepare(`UPDATE ${table} SET
+        // Les évolutions du stockage des faits doivent être annulées ensemble.
+        try {this.transaction(()=>this.initializeFacts());} catch(error) {this.db.close();throw error;}
+    }
+    private initializeFacts():void {
+        const legacyCompositionNames=!this.db.prepare("SELECT 1 FROM pragma_table_info('compositions') WHERE name='name_is_list'").get();
+        const legacyPhraseNames=!this.db.prepare("SELECT 1 FROM pragma_table_info('phrases') WHERE name='qualifier'").get();
+        if(legacyCompositionNames||legacyPhraseNames) this.atomic(()=>{
+            this.db.exec('DROP INDEX IF EXISTS comp_lookup; DROP INDEX IF EXISTS comp_reverse; DROP INDEX IF EXISTS phrase_lookup; DROP INDEX IF EXISTS phrase_reverse;');
+            if(legacyCompositionNames) {
+                this.db.exec('ALTER TABLE compositions ADD COLUMN name_is_list INTEGER NOT NULL DEFAULT 0 CHECK(name_is_list IN (0,1));');
+                const update=this.db.prepare('UPDATE compositions SET name=?,name_is_list=? WHERE id=?');
+                for(const row of this.db.prepare('SELECT id,value FROM compositions').all()) {
+                    const value=decode(JSON.parse(String(row.value))) as Composition;
+                    update.run(...compositionNameParts(value[2]),row.id);
+                }
+                if(this.db.prepare("SELECT 1 FROM pragma_table_info('compositions') WHERE name='qualifier'").get())this.db.exec('ALTER TABLE compositions DROP COLUMN qualifier;');
+            }
+            if(legacyPhraseNames) {
+                const path = '$."$phrase"[1]';
+                this.db.exec('ALTER TABLE phrases ADD COLUMN qualifier TEXT');
+                this.db.prepare(`UPDATE phrases SET
                     name=CASE json_type(value,?) WHEN 'array' THEN json_extract(value,?) ELSE json_extract(value,?) END,
                     qualifier=CASE json_type(value,?) WHEN 'array' THEN json_extract(value,?) ELSE NULL END`)
                     .run(path,path+'[0]',path,path,path+'[1]');
             }
-            this.db.exec('DROP INDEX IF EXISTS comp_lookup; DROP INDEX IF EXISTS comp_reverse; DROP INDEX IF EXISTS phrase_lookup; DROP INDEX IF EXISTS phrase_reverse;');
             this.db.exec(nameIndexes);
         });
         this.db.exec(nameIndexes);
-        if(!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='Complement'").get()) this.transaction(()=>{
+        if(!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='Complement'").get()) this.atomic(()=>{
             if(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='Complement'").get()) return;
             this.db.exec(`CREATE TABLE Complement(
                 idPhrase INTEGER NOT NULL REFERENCES phrases(id) ON DELETE CASCADE,
@@ -226,7 +253,7 @@ export class Runtime {
         END;`);
         // Migration des mémoires existantes ; les valeurs et leur index sont atomiques.
         if(!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='primitive_values'").get()) {
-            this.transaction(()=>{
+            this.atomic(()=>{
                 this.db.exec('CREATE TABLE IF NOT EXISTS primitive_values(type TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(type,value))');
                 for(const table of ['compositions','phrases']) {
                     for(const row of this.db.prepare(`SELECT value FROM ${table}`).iterate()) {
@@ -235,7 +262,7 @@ export class Runtime {
                 }
             });
         }
-        if(!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fact_arguments'").get()) this.transaction(()=>{
+        if(!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fact_arguments'").get()) this.atomic(()=>{
             if(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fact_arguments'").get()) return;
             this.db.exec(`CREATE TABLE fact_arguments(
                 type TEXT NOT NULL CHECK(type IN ('Ref','string','number','boolean')),
@@ -259,15 +286,13 @@ export class Runtime {
         END;`);
         // Migrer les anciennes représentations dans une seule transaction, sans
         // purger les faits ni leurs index. Les identifiants existants sont conservés.
-        try {
-            const legacyOwners=['compositions','phrases'].filter(table=>!this.db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name=?').get(table,'owner_type'));
-            if (legacyOwners.length) this.transaction(()=>{
-                for(const table of legacyOwners)this.db.exec(`ALTER TABLE ${table} ADD COLUMN owner_type TEXT; ALTER TABLE ${table} ADD COLUMN owner_id INTEGER;`);
-                this.createFactOwnership();
-                this.migrateFacts();
-            });
-            else this.createFactOwnership();
-        } catch (error) {this.db.close();throw error;}
+        const legacyOwners=['compositions','phrases'].filter(table=>!this.db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name=?').get(table,'owner_type'));
+        if (legacyOwners.length) this.atomic(()=>{
+            for(const table of legacyOwners)this.db.exec(`ALTER TABLE ${table} ADD COLUMN owner_type TEXT; ALTER TABLE ${table} ADD COLUMN owner_id INTEGER;`);
+            this.createFactOwnership();
+            this.migrateFacts();
+        });
+        else this.createFactOwnership();
     }
     transaction<T>(f:()=>T):T {this.db.exec('BEGIN IMMEDIATE');this.writing=true;try{const r=f();this.db.exec('COMMIT');return r;}catch(e){this.db.exec('ROLLBACK');throw e;}finally{this.writing=false;}}
     private atomic<T>(f:()=>T):T {return this.writing?f():this.transaction(f);}
@@ -304,9 +329,9 @@ export class Runtime {
         END;`);
     }
     private insertComposition(value:Composition,ownerType:'composition'|'phrase'|null=null,ownerId:number|null=null):number {
-        const [text,qualifier]=nameParts(value[2]);
-        const row=this.db.prepare('INSERT INTO compositions(ref,name,of_value,value,qualifier,owner_type,owner_id) VALUES (?,?,?,?,?,?,?)')
-            .run(pack(value[1]),text,pack(value[3]),pack(value),qualifier,ownerType,ownerId);
+        const [text,isList]=compositionNameParts(value[2]);
+        const row=this.db.prepare('INSERT INTO compositions(ref,name,of_value,value,name_is_list,owner_type,owner_id) VALUES (?,?,?,?,?,?,?)')
+            .run(pack(value[1]),text,pack(value[3]),pack(value),isList,ownerType,ownerId);
         const id=Number(row.lastInsertRowid);
         this.storeRefs(value);this.storePrimitives(value);this.storeArguments('composition',id,value);
         return id;

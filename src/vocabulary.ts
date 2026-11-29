@@ -63,6 +63,13 @@ function checkWord(kind: WordKind, word: unknown, known: WordLookup): void {
 }
 
 function checkName(kind: 'verbe' | 'nom', value: unknown, known: WordLookup): void {
+    if (kind === 'nom') {
+        if (Array.isArray(value)) {
+            if (!value.length) throw new Error('Nom composé invalide : la liste de noms communs ne peut pas être vide.');
+            for (const word of value) checkWord('nom', word, known);
+        } else checkWord('nom', value, known);
+        return;
+    }
     if (Array.isArray(value)) {
         if (value.length !== 2 || typeof value[1] !== 'string') throw new Error('Nom qualifié invalide');
         checkWord(kind, value[0], known);

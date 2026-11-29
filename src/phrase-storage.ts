@@ -6,7 +6,8 @@ function collectFacts<T extends unknown[]>(kind:'phrase'|'composition',value: un
     visited.add(value);
     if (Array.isArray(value)) {
         if (value[0] === kind && value.length >= 3) result.push(value as T);
-        for (const child of value) collectFacts(kind,child,result,visited);
+        const children = (value[0] === 'phrase' || value[0] === 'composition') && value.length >= 3 ? [value[1], ...value.slice(3)] : value;
+        for (const child of children) collectFacts(kind,child,result,visited);
     }
     return result;
 }
@@ -22,7 +23,8 @@ export function collectCompositions<T extends unknown[] = unknown[]>(value:unkno
 // Les objets Ref sont conservés par identité.
 export function normalizeFactTuples<T>(value:T):T {
     if(!Array.isArray(value))return value;
-    const result=value.map(normalizeFactTuples);
+    const isFact=(value[0]==='composition'||value[0]==='phrase')&&value.length>=3;
+    const result=value.map((child,index)=>isFact&&index===2?(Array.isArray(child)?child.slice():child):normalizeFactTuples(child));
     if(result[0]==='composition'&&result.length===4&&result[3]===undefined)result.pop();
     return result as T;
 }

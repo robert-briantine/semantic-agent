@@ -147,7 +147,8 @@ print(query(select({}, false)));
 // Mode : write. Chaque bloc représente un appel indépendant.
 {
 // Script autonome et idempotent : aucune préparation préalable.
-// Résultat attendu : Ana et Bruno, qui sont Actif. Nom relie une chaîne à une personne.
+// Résultats attendus : Ana et Bruno, puis [{}] pour une voiture de course rapide.
+// La liste contient des noms communs ; la propriété rapide est une composition séparée.
 // Le jeu privé isole la démonstration des données déjà présentes.
 const jeu = new Ref();
 const anaExemple = new Ref();
@@ -156,6 +157,7 @@ const claraExemple = new Ref();
 const objetExemple = new Ref();
 const tableExemple = new Ref();
 const bureauExemple = new Ref();
+const voitureExemple = new Ref();
 try {
     addMemoryComposition(anaExemple, "exemple", jeu);
     addMemoryComposition(anaExemple, "Responsable");
@@ -180,12 +182,15 @@ try {
     addMemoryPhrase(anaExemple, "pose", objetExemple, ["sur", tableExemple]);
     addMemoryPhrase(anaExemple, "prépare", objetExemple, ["pour", claraExemple], ["avec", brunoExemple]);
     addMemoryPhrase(brunoExemple, "transmet", objetExemple, ["depuis", bureauExemple]);
+    addMemoryComposition(voitureExemple, ["voiture", "course"]);
+    addMemoryComposition(voitureExemple, "rapide");
 
     // Afficher le résultat avant de nettoyer.
     print(query(select({ nom: "string" }, exists({ p: "Ref" }, and(composition(variable("p"), "exemple", jeu), composition(variable("nom"), "Nom", variable("p")), composition(variable("p"), "Actif"))))));
+    print(query(select({}, and(composition(voitureExemple, ["voiture", "course"]), composition(voitureExemple, "rapide")))));
 } finally {
     // Nettoyer uniquement les références créées par ce script, même en cas d’erreur.
-    deleteReferences([jeu, anaExemple, brunoExemple, claraExemple, objetExemple, tableExemple, bureauExemple]);
+    deleteReferences([jeu, anaExemple, brunoExemple, claraExemple, objetExemple, tableExemple, bureauExemple, voitureExemple]);
 }
 }
 

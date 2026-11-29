@@ -39,3 +39,12 @@ function personnesNommees() {
 const nomsDe = (personne: Ref) => query(select({nom:'string'},composition(variable('nom'),'Nom',personne)));
 print(personnesNommees());
 print(nomsDe(marie));
+
+// Un nom composé est une liste ordonnée de noms communs ; les propriétés sont séparées.
+const voiture = new Ref();
+addMemoryComposition(voiture, ["voiture", "course"]);
+addMemoryComposition(voiture, "rapide");
+print(query(select({ voiture: "Ref" }, and(
+    composition(variable("voiture"), ["voiture", "course"]),
+    composition(variable("voiture"), "rapide")
+))));

@@ -7,29 +7,38 @@ const { join } = require('node:path');
 const { Runtime, Ref, composition, phrase, variable, select } = require('../dist/runtime');
 
 const names = ['être', ['être', 'célèbre'], ['être', ''], ['être', '["Personne","célèbre"]'], ['être', '"Personne"'], ['être', 'true'], ['être', 'null'], ['être', '« cité »'], ['être', 'l’homme "célèbre"']];
+const compoundNames = ['être', ['être'], ['être', 'personne'], ['voiture', 'course'], ['course', 'voiture'], ['voiture', 'course', 'automobile'], '["voiture","course"]', ['être', 'marche'], ['être', 'course']];
 
-function checkNames(runtime, refs) {
+function checkNames(runtime, refs, compositionNames = compoundNames) {
     names.forEach((name, index) => {
-        assert.deepEqual(runtime.query(select({ p: 'Ref' }, composition(variable('p'), name))).map(row => row.p.id), [refs[index].id]);
         assert.deepEqual(runtime.query(select({ p: 'Ref' }, phrase(variable('p'), name))).map(row => row.p.id), [refs[index].id]);
     });
-    assert.deepEqual(runtime.memoryComposition.map(value => value[2]), names);
+    compositionNames.forEach((name, index) => {
+        if (compositionNames === names && index > 1) {
+            assert.throws(() => runtime.query(select({ p: 'Ref' }, composition(variable('p'), name))), /Nom commun inconnu/);
+        } else assert.deepEqual(runtime.query(select({ p: 'Ref' }, composition(variable('p'), name))).map(row => row.p.id), [refs[index].id]);
+    });
+    assert.deepEqual(runtime.memoryComposition.map(value => value[2]), compositionNames);
     assert.deepEqual(runtime.memoryRelation.map(value => value[2]), names);
 }
 
-test('Noms SQL en texte brut : qualificatifs distincts, caractères spéciaux et réouverture', () => {
+test('Noms SQL : compositions simples et composées distinctes, qualificatifs des phrases et réouverture', () => {
     const dir = mkdtempSync(join(tmpdir(), 'semantic-names-'));
     const path = join(dir, 'memory.sqlite');
     let runtime = new Runtime(path), sql;
     try {
+        sql = new DatabaseSync(path);
+        sql.prepare("INSERT INTO lexique VALUES (?, 'test', 'nom')").run('["voiture","course"]');
         const refs = names.map(() => new Ref());
         runtime.transaction(() => names.forEach((name, index) => {
-            runtime.addMemoryComposition(refs[index], name);
+            runtime.addMemoryComposition(refs[index], compoundNames[index]);
             runtime.addMemoryPhrase(refs[index], name);
         }));
         checkNames(runtime, refs);
-        sql = new DatabaseSync(path);
-        for (const table of ['compositions', 'phrases']) {
+        assert.deepEqual(sql.prepare('SELECT name,name_is_list FROM compositions ORDER BY id').all().map(row => ({ ...row })), compoundNames.map(name => ({
+            name: typeof name === 'string' ? name : JSON.stringify(name), name_is_list: Array.isArray(name) ? 1 : 0
+        })));
+        for (const table of ['phrases']) {
             assert.deepEqual(sql.prepare(`SELECT name,qualifier FROM ${table} ORDER BY id`).all().map(row => ({ ...row })), names.map(name => ({
                 name: typeof name === 'string' ? name : name[0], qualifier: typeof name === 'string' ? null : name[1]
             })));
@@ -44,6 +53,42 @@ test('Noms SQL en texte brut : qualificatifs distincts, caractères spéciaux et
         assert.equal(runtime.query(select({ p: 'Ref' }, phrase(variable('p'), 'penser', belief)))[0].p.id, refs[1].id);
         assert.deepEqual(runtime.query(select({ p: 'Ref' }, phrase(variable('p'), 'penser', phrase(refs[0], 'dormir')))), []);
     } finally { sql?.close(); runtime.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Migration des anciennes paires : noms complets, contexte et identifiants conservés, rollback et réouverture', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'semantic-compound-names-')), path = join(dir, 'memory.sqlite');
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    let runtime = new Runtime(path);
+    const car = new Ref(), alice = new Ref(), compound = composition(car, ['voiture', 'course']);
+    runtime.addMemoryComposition(car, ['voiture', 'course']);
+    runtime.addMemoryPhrase(alice, 'pense', compound);
+    runtime.close();
+    const sql = new DatabaseSync(path);
+    try {
+        // Reconstituer le schéma précédent : le couple était séparé en nom et qualificatif.
+        sql.exec(`DROP INDEX comp_lookup; DROP INDEX comp_reverse;
+            ALTER TABLE compositions ADD COLUMN qualifier TEXT;
+            UPDATE compositions SET name=json_extract(value,'$[2][0]'),qualifier=json_extract(value,'$[2][1]');
+            ALTER TABLE compositions DROP COLUMN name_is_list;
+            CREATE INDEX comp_lookup ON compositions(name,ref,of_value,qualifier);
+            CREATE INDEX comp_reverse ON compositions(name,of_value,ref,qualifier);
+            CREATE TRIGGER reject_name_migration BEFORE UPDATE ON compositions
+            BEGIN SELECT RAISE(ABORT,'migration annulée'); END;`);
+        const before = sql.prepare('SELECT * FROM compositions ORDER BY id').all();
+        assert.throws(() => new Runtime(path), /migration annulée/);
+        assert.deepEqual(sql.prepare('SELECT * FROM compositions ORDER BY id').all(), before);
+        assert.equal(sql.prepare("SELECT count(*) AS n FROM pragma_table_info('compositions') WHERE name='name_is_list'").get().n, 0);
+        sql.exec('DROP TRIGGER reject_name_migration');
+        runtime = new Runtime(path);
+        const after = sql.prepare('SELECT * FROM compositions ORDER BY id').all();
+        assert.deepEqual(after.map(({ name, name_is_list, ...row }) => ({ ...row })), before.map(({ name, qualifier, ...row }) => ({ ...row })));
+        assert.ok(after.every(row => row.name === '["voiture","course"]' && row.name_is_list === 1));
+        assert.equal(runtime.query(select({}, compound)).length, 1);
+        assert.equal(runtime.memoryComposition.length, 1);
+        assert.equal(runtime.memoryRelation[0][3][2].length, 2);
+        runtime.close(); runtime = new Runtime(path);
+        assert.deepEqual(sql.prepare('SELECT * FROM compositions ORDER BY id').all(), after);
+    } finally { sql.close(); runtime.close(); }
 });
 
 test('Migration des noms JSON : faits, identités, qualificatifs et index conservés', () => {
@@ -80,18 +125,19 @@ test('Migration des noms JSON : faits, identités, qualificatifs et index conser
         });
         sql.close(); sql = undefined;
         runtime = new Runtime(path);
-        checkNames(runtime, refs);
+        checkNames(runtime, refs, names);
         sql = new DatabaseSync(path);
         for (const table of ['compositions', 'phrases']) {
             assert.deepEqual(sql.prepare(`SELECT id,value FROM ${table} ORDER BY id`).all(), before[table]);
-            assert.equal(sql.prepare(`SELECT count(*) AS n FROM ${table} WHERE name='être'`).get().n, names.length);
-            assert.equal(sql.prepare(`SELECT qualifier FROM ${table} WHERE qualifier=?`).get('"Personne"').qualifier, '"Personne"');
         }
-        assert.deepEqual(sql.prepare("PRAGMA index_info('comp_lookup')").all().map(row => row.name), ['name', 'ref', 'of_value', 'qualifier']);
+        assert.equal(sql.prepare("SELECT count(*) AS n FROM compositions WHERE name='être' AND name_is_list=0").get().n, 1);
+        assert.equal(sql.prepare("SELECT qualifier FROM phrases WHERE qualifier=?").get('"Personne"').qualifier, '"Personne"');
+        assert.equal(sql.prepare("SELECT count(*) AS n FROM pragma_table_info('compositions') WHERE name='qualifier'").get().n, 0);
+        assert.deepEqual(sql.prepare("PRAGMA index_info('comp_lookup')").all().map(row => row.name), ['name', 'name_is_list', 'ref', 'of_value']);
         assert.deepEqual(sql.prepare("PRAGMA index_info('phrase_lookup')").all().map(row => row.name), ['name', 'subject', 'complements', 'qualifier']);
         assert.equal(sql.prepare('SELECT count(*) AS n FROM primitive_values').get().n, 0);
         runtime.close(); runtime = new Runtime(path);
-        checkNames(runtime, refs);
+        checkNames(runtime, refs, names);
         for (const table of ['compositions', 'phrases']) assert.deepEqual(sql.prepare(`SELECT id,value FROM ${table} ORDER BY id`).all(), before[table]);
     } finally { sql?.close(); runtime?.close(); rmSync(dir, { recursive: true, force: true }); }
 });

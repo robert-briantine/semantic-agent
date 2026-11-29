@@ -162,7 +162,11 @@ print(query(select({}, false)));`)
         id: "34051f3e-b387-4adb-928d-d0d384a1f005",
         name: "Exemple expressions — 02. composition — compositions",
         mode: "write",
-        code: autonomous(general, `// Résultat attendu : Ana et Bruno, qui sont Actif. Nom relie une chaîne à une personne.`, `print(query(select({ nom: "string" }, exists({ p: "Ref" }, and(composition(variable("p"), "exemple", jeu), composition(variable("nom"), "Nom", variable("p")), composition(variable("p"), "Actif"))))));`)
+        code: autonomous({ refs: [...general.refs, "voitureExemple"], setup: general.setup + `
+addMemoryComposition(voitureExemple, ["voiture", "course"]);
+addMemoryComposition(voitureExemple, "rapide");` }, `// Résultats attendus : Ana et Bruno, puis [{}] pour une voiture de course rapide.
+// La liste contient des noms communs ; la propriété rapide est une composition séparée.`, `print(query(select({ nom: "string" }, exists({ p: "Ref" }, and(composition(variable("p"), "exemple", jeu), composition(variable("nom"), "Nom", variable("p")), composition(variable("p"), "Actif"))))));
+print(query(select({}, and(composition(voitureExemple, ["voiture", "course"]), composition(voitureExemple, "rapide")))));`)
     },
     {
         id: "34051f3e-b387-4adb-928d-d0d384a1f006",

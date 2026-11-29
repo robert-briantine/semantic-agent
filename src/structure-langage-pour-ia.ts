@@ -88,7 +88,7 @@ export type Phrase<T extends Variables = {}> = [
 
 /** Représentation unique d’une composition, également utilisable comme expression. */
 export type Composition<T extends Variables = {}> = [
-    "composition", Element<T> | string | number, NomCommun | [NomCommun, Qualificatif], Element<T>?
+    "composition", Element<T> | string | number, NomCommun | NomCommun[], Element<T>?
 ];
 
 // Quantification
@@ -362,6 +362,7 @@ export type UsedVariableKeys<E, Depth extends unknown[] = []> =
     Expression<{}> extends E ? string :
     E extends readonly ["var", infer K extends string] ? K :
     E extends readonly ["all" | "exists", infer Local, infer Body] ? string extends keyof Local ? string : Exclude<UsedVariableKeys<Body, [...Depth, unknown]>, keyof Local> :
+    E extends readonly ["composition" | "phrase", infer Subject, unknown, ...infer Arguments] ? UsedVariableKeys<Subject | Arguments[number], [...Depth, unknown]> :
     E extends readonly unknown[] ? UsedVariableKeys<E[number], [...Depth, unknown]> : never;
 /** Vérifie les variables libres une fois la portée complète connue (select/query).
  * Les quantificateurs retirent leurs variables locales via UsedVariableKeys.
@@ -452,6 +453,13 @@ export function validateVariables(
         return;
     }
 
+    // Les noms de prédicats ne sont pas des expressions ni des variables.
+    if ((value[0] === "composition" || value[0] === "phrase") && value.length >= 3) {
+        validateVariables(value[1], scope);
+        for (const child of value.slice(3)) validateVariables(child, scope);
+        return;
+    }
+
     // Parcours des expressions imbriquées
 
     for (const e of value) {
@@ -476,6 +484,8 @@ function usedVariables(value: unknown, bound: ReadonlySet<string> = new Set(), u
             if (!bound.has(value[1])) used.add(value[1]);
         } else if ((value[0] === 'all' || value[0] === 'exists') && value.length === 3 && value[1] && typeof value[1] === 'object' && !Array.isArray(value[1])) {
             visit(value[2], new Set([...bound, ...Object.keys(value[1])]));
+        } else if ((value[0] === 'composition' || value[0] === 'phrase') && value.length >= 3) {
+            visit(value[1]); for (const child of value.slice(3)) visit(child);
         } else for (const child of value) visit(child);
     }
     return used;
@@ -609,6 +619,10 @@ function resolve(
                 value[1],
                 resolve(value[2], local)
             ];
+        }
+
+        if ((value[0] === "composition" || value[0] === "phrase") && value.length >= 3) {
+            return [value[0], resolve(value[1], binding), value[2], ...value.slice(3).map(child => resolve(child, binding))];
         }
 
         return value.map(

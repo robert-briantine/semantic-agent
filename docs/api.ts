@@ -71,7 +71,7 @@ export type Phrase<T extends Variables = {}> = [
 
 /** Représentation unique d’une composition, également utilisable comme expression. */
 export type Composition<T extends Variables = {}> = [
-    "composition", Element<T> | string | number, NomCommun | [NomCommun, Qualificatif], Element<T>?
+    "composition", Element<T> | string | number, NomCommun | NomCommun[], Element<T>?
 ];
 
 export type Q<T extends Variables, Parent extends Variables = {}> = [
@@ -102,6 +102,7 @@ export type UsedVariableKeys<E, Depth extends unknown[] = []> =
     Expression<{}> extends E ? string :
     E extends readonly ["var", infer K extends string] ? K :
     E extends readonly ["all" | "exists", infer Local, infer Body] ? string extends keyof Local ? string : Exclude<UsedVariableKeys<Body, [...Depth, unknown]>, keyof Local> :
+    E extends readonly ["composition" | "phrase", infer Subject, unknown, ...infer Arguments] ? UsedVariableKeys<Subject | Arguments[number], [...Depth, unknown]> :
     E extends readonly unknown[] ? UsedVariableKeys<E[number], [...Depth, unknown]> : never;
 /** Vérifie les variables libres une fois la portée complète connue (select/query).
  * Les quantificateurs retirent leurs variables locales via UsedVariableKeys.

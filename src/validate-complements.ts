@@ -36,6 +36,9 @@ export function validateComplementUsage(value: unknown, scope: Scope = {}): void
         } else if (value[0] === 'phrase' && value.length >= 3) {
             validateComplementUsage(value[1], scope);
             for (const complement of value.slice(3)) validateComplement(complement, scope);
+        } else if (value[0] === 'composition' && value.length >= 3) {
+            validateComplementUsage(value[1], scope);
+            validateComplementUsage(value[3], scope);
         } else if (value[0] === 'contient' && value.length === 3) {
             if (!isVariable(value[1]) && Array.isArray(value[1])) {
                 for (const complement of value[1]) validateComplement(complement, scope);

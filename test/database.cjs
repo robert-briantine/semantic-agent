@@ -127,6 +127,29 @@ test('API : un mot inconnu renvoie une erreur claire et annule les écritures pr
     assert.deepEqual((await query('SELECT * FROM phrases')).rows, []);
 });
 
+test('API console : listes de noms communs, propriété séparée et refus des mots invalides', async t => {
+    const { request, query } = await startServer(t);
+    const response = await request('/api/execute', { mode: 'write', code: `
+        const ref = new Ref();
+        addMemoryComposition(ref, ["voiture", "course", "automobile"]);
+        addMemoryComposition(ref, "rapide");
+        print(query(select({ p: "Ref" }, and(
+            composition(variable("p"), ["voiture", "course", "automobile"]),
+            composition(variable("p"), "rapide")
+        ))));
+    ` });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).output[0][0].length, 1);
+    const rows = (await query('SELECT id,name,name_is_list FROM compositions ORDER BY id')).rows;
+    assert.deepEqual(rows.map(row => [row.name, row.name_is_list]), [['["voiture","course","automobile"]', 1], ['rapide', 0]]);
+    for (const name of [['voiture', 'rapidement'], ['voiture', 'course', 'nomcommuninconnuzyx'], []]) {
+        const refused = await request('/api/execute', { mode: 'write', code: `const ref=new Ref();addMemoryComposition(ref,"personne");addMemoryComposition(ref,${JSON.stringify(name)});` });
+        assert.equal(refused.status, 400);
+        assert.match((await refused.json()).error, /Nom commun inconnu|Nom composé invalide/);
+    }
+    assert.deepEqual((await query('SELECT id,name,name_is_list FROM compositions ORDER BY id')).rows, rows);
+});
+
 test('SQLite : une requête lente est interrompue et le serveur reste disponible', async t => {
     const { request, query } = await startServer(t);
     const slow = query('WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n;');

@@ -75,6 +75,15 @@ test('Types Monaco : symboles globaux, inférence des requêtes et erreurs de ty
             const property: Composition = composition(p, "Personne");
             const nestedProperty: Element = composition("Alice", "Nom", p);
             const returnedProperty: Composition = addMemoryComposition(p, "Personne");
+            const compoundProperty: Composition = composition(p, ["voiture", "course", "automobile"]);
+            addMemoryComposition(p, ["voiture", "course", "automobile"]);
+            const compoundRef: Ref = query(select({ p: "Ref" }, composition(variable("p"), ["voiture", "course"])))[0].p;
+            const literalNoun: Composition = ["composition", p, ["voiture", "course", "automobile"]];
+            const noNameVariable: undefined = query(select({ course: "number" }, composition(p, ["var", "course"])))[0].course;
+            // @ts-expect-error Tous les composants du nom doivent être des chaînes.
+            composition(p, ["voiture", 42]);
+            // @ts-expect-error Les tableaux imbriqués ne sont pas des noms communs.
+            addMemoryComposition(p, ["voiture", ["course"]]);
             const properties = query(select({ c: "Composition", unused: "string" }, phrase(p, "pense", variable("c"))));
             const selectedProperty: Composition = properties[0].c;
             const unusedProperty: undefined = properties[0].unused;
