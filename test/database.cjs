@@ -188,6 +188,32 @@ test('API : listes verbales complètes, qualificatif final et contrôle des verb
     assert.deepEqual((await query('SELECT * FROM phrases ORDER BY id')).rows, rows);
 });
 
+test('API : verbe accessible sans import, recherche dans les phrases et rollback des mots invalides', async t => {
+    const { request, query } = await startServer(t);
+    const response = await request('/api/execute', { mode: 'write', code: `
+        const ref=new Ref();
+        addMemoryPhrase(ref,"croie");
+        addMemoryPhrase(ref,["croie","fermement"]);
+        print(query(select({p:"Phrase"},contient(verbe(variable("p")),"croie"))));
+        print(query(select({},["contient",["verbe",phrase(ref,"croie")],"croie"])));
+        print(query(select({},eq(verbe(phrase(ref,"croie")),"croie"))));
+    ` });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.deepEqual(result.output[0][0].map(row => row.p[2]), ['croie', ['croie', 'fermement']]);
+    assert.deepEqual(result.output.slice(1), [[[{}]], [[{}]]]);
+    const rows = (await query('SELECT * FROM phrases ORDER BY id')).rows;
+    const read = await request('/api/execute', { mode: 'read', code: 'print(query(select({p:"Phrase"},contient(verbe(variable("p")),"croie"))));' });
+    assert.equal(read.status, 200);
+    assert.deepEqual((await read.json()).output[0], result.output[0]);
+    for (const expression of ['contient(verbe(phrase(ref,"verbeinconnuzyx")),"croie")', '["=",["verbe",phrase(ref,"croie"),true],"croie"]']) {
+        const refused = await request('/api/execute', { mode: 'write', code: `const ref=new Ref();addMemoryPhrase(ref,"dort");print(query(select({},${expression})));` });
+        assert.equal(refused.status, 400);
+        assert.match((await refused.json()).error, /Verbe ou forme conjuguée inconnue|verbe attend exactement une expression/);
+    }
+    assert.deepEqual((await query('SELECT * FROM phrases ORDER BY id')).rows, rows);
+});
+
 test('SQLite : une requête lente est interrompue et le serveur reste disponible', async t => {
     const { request, query } = await startServer(t);
     const slow = query('WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n;');

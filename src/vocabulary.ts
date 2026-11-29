@@ -90,7 +90,7 @@ function checkName(kind: 'verbe' | 'nom', value: unknown, known: WordLookup): vo
 function complement(value: unknown, known: WordLookup): void {
     if (Array.isArray(value) && value.length === 2 && value[0] === 'var' && typeof value[1] === 'string') return;
     if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' &&
-        !['not', 'and', 'or', 'subject'].includes(value[0])) {
+        !['not', 'and', 'or', 'subject', 'verbe'].includes(value[0])) {
         checkWord('preposition', value[0], known);
         validateVocabulary(value[1], known);
     } else validateVocabulary(value, known);
@@ -110,6 +110,11 @@ export function validateVocabulary(value: unknown, known: WordLookup = bundledWo
             validateVocabulary(value[1], known); validateVocabulary(value[3], known);
         } else if (value[0] === 'contient' && value.length === 3) {
             const target = value[1];
+            if (Array.isArray(target) && target[0] === 'verbe') {
+                validateVocabulary(target, known);
+                // Le prédicat projeté peut aussi contenir un qualificatif final libre.
+                return;
+            }
             if (Array.isArray(target) && target[0] === 'composition') {
                 validateVocabulary(target, known);
                 if (!(Array.isArray(value[2]) && value[2][0] === 'var')) checkCompositionWord(value[2], known);

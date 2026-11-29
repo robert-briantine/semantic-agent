@@ -75,7 +75,7 @@ export function getRefs(x:unknown,set:Set<Ref>,visited=new WeakSet<object>()):vo
 type Scope = Map<string,{value:string; type:keyof VariableTypes; phraseId?:string}>;
 // Les tuples de deux éléments représentant une expression restent des éléments nus.
 function isKeywordComplement(value:unknown):value is [string, unknown] {
-    return Array.isArray(value) && value.length===2 && typeof value[0]==='string' && !['var','not','and','or','subject'].includes(value[0]);
+    return Array.isArray(value) && value.length===2 && typeof value[0]==='string' && !['var','not','and','or','subject','verbe'].includes(value[0]);
 }
 type Primitive = string | number | boolean;
 function getPrimitives(x:unknown, values=new Set<Primitive>(), visited=new WeakSet<object>()):Set<Primitive> {
@@ -96,7 +96,7 @@ function getPrimitives(x:unknown, values=new Set<Primitive>(), visited=new WeakS
             case 'composition':visit(x[1]);visit(x[3]);break;
             case 'phrase':visit(x[1]);for(const complement of x.slice(3))visit(complement);break;
             case 'contient':
-                if(Array.isArray(x[1])&&x[1][0]==='composition') {visit(x[1]);break;}
+                if(Array.isArray(x[1])&&(x[1][0]==='composition'||x[1][0]==='verbe')) {visit(x[1]);break;}
                 if(!(Array.isArray(x[1])&&x[1][0]==='var'&&x[1].length===2))for(const complement of x[1] as unknown[])visit(complement);
                 if(typeof x[2]!=='string')visit(x[2]);break;
             default:for(const value of x.slice(1))visit(value);
@@ -133,17 +133,19 @@ class Compiler {
         }
         return {scope,from};
     }
-    term(x:any,s:Scope,projectSubjects=true):string {
+    term(x:any,s:Scope,projectValues=true):string {
         if(Array.isArray(x)) {
             if(x[0]==='composition'&&x.length===4&&x[3]===undefined)x=x.slice(0,3);
             if(x[0]==='var'&&x.length===2&&s.has(x[1])) return s.get(x[1])!.value;
-            if(x[0]==='subject'&&x.length===2) {
-                const target=this.term(x[1],s,projectSubjects);
-                if(!projectSubjects)return `json_array(json(${this.param('subject')}),json(${target}))`;
-                return `COALESCE(CASE WHEN json_extract(${target},'$[0]') IN ('phrase','composition') THEN (${target} -> '$[1]') END,${this.param(undefined)})`;
+            if((x[0]==='subject'||x[0]==='verbe')&&x.length===2) {
+                const target=this.term(x[1],s,projectValues);
+                if(!projectValues)return `json_array(json(${this.param(x[0])}),json(${target}))`;
+                const kinds=x[0]==='subject'?"IN ('phrase','composition')":"='phrase'";
+                const index=x[0]==='subject'?1:2;
+                return `COALESCE(CASE WHEN json_extract(${target},'$[0]') ${kinds} THEN (${target} -> '$[${index}]') END,${this.param(undefined)})`;
             }
             if((x[0]==='composition'||x[0]==='phrase')&&x.length>=3) {
-                const terms=[this.param(x[0]),this.term(x[1],s,projectSubjects),this.param(x[2]),...x.slice(3).map((child:any)=>this.term(child,s,projectSubjects))];
+                const terms=[this.param(x[0]),this.term(x[1],s,projectValues),this.param(x[2]),...x.slice(3).map((child:any)=>this.term(child,s,projectValues))];
                 return `json_array(${terms.map(term=>`json(${term})`).join(',')})`;
             }
             if((x[0]==='all'||x[0]==='exists')&&x.length===3&&x[1]&&typeof x[1]==='object'&&!Array.isArray(x[1])) {
@@ -151,7 +153,7 @@ class Compiler {
                 return `json_array(json(${this.param(x[0])}),json(${this.param(x[1])}),json(${this.term(x[2],local,false)}))`;
             }
             const quoted=['not','and','or','=>','=','contient','switchCase'].includes(x[0]);
-            return `json_array(${x.map((e:any)=>`json(${this.term(e,s,quoted?false:projectSubjects)})`).join(',')})`;
+            return `json_array(${x.map((e:any)=>`json(${this.term(e,s,quoted?false:projectValues)})`).join(',')})`;
         }
         return this.param(x);
     }
@@ -174,6 +176,12 @@ class Compiler {
             }
             case 'contient':{
                 const binding=Array.isArray(e[1]) && e[1][0]==='var' && e[1].length===2 ? s.get(e[1][1]) : undefined;
+                if(Array.isArray(e[1])&&e[1][0]==='verbe') {
+                    const a='v'+this.serial++;
+                    const name=this.term(e[1],s);
+                    const list=`(CASE json_type(${name}) WHEN 'array' THEN ${name} WHEN 'text' THEN json_array(json(${name})) ELSE '[]' END)`;
+                    return `EXISTS (SELECT 1 FROM json_each(${list}) ${a} WHERE (${list} -> ('$[' || ${a}.key || ']'))=${this.term(e[2],s)})`;
+                }
                 if(binding?.type==='Composition'||(Array.isArray(e[1])&&e[1][0]==='composition')) {
                     const a='n'+this.serial++;
                     const name=`(${this.term(e[1],s)} -> '$[2]')`;

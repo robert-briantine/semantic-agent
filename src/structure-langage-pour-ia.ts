@@ -1,5 +1,5 @@
 import { validateExpressionBoolean } from './validate-expressions';
-import { extractSubject } from './subject';
+import { extractSubject, extractVerbe } from './subject';
 import { collectPhrases, collectCompositions, normalizeFactTuples } from './phrase-storage';
 import { validateVocabulary } from './vocabulary';
 import { validateComplementUsage } from './validate-complements';
@@ -98,6 +98,9 @@ export type Composition<T extends Variables = {}> = [
 /** Projection du premier élément d’une phrase ou d’une composition. */
 export type Subject<T extends Variables = {}> = ["subject", Expression<T> | Variable<T>];
 
+/** Projection du prédicat verbal complet d’une phrase. */
+export type VerbeExpression<T extends Variables = {}> = ["verbe", Expression<T> | Variable<T>];
+
 export type Q<
     T extends Variables,
     Parent extends Variables = {}
@@ -120,6 +123,7 @@ export type ExpressionBoolean<T extends Variables = {}> =
     | ["=", Element<T>, Element<T>]
     | ["contient", Complements<T>, Complement<T>]
     | ["contient", Composition<T>, NomCommun | Variable<T>]
+    | ["contient", VerbeExpression<T>, Verbe | Qualificatif | Variable<T>]
     | ["contient", Variable<T>, Complement<T> | NomCommun]
     | Phrase<T>
     | Composition<T>
@@ -130,7 +134,7 @@ export type ExpressionBoolean<T extends Variables = {}> =
     ];
 
 /** Expressions produisant une valeur ; les futures opérations de calcul seront ajoutées ici. */
-export type ExpressionValue<T extends Variables = {}> = Subject<T>;
+export type ExpressionValue<T extends Variables = {}> = Subject<T> | VerbeExpression<T>;
 
 /** Toutes les expressions, utilisables comme données ou comme opérandes. */
 export type Expression<T extends Variables = {}> = ExpressionBoolean<T> | ExpressionValue<T>;
@@ -204,6 +208,12 @@ export function subject<const E extends Expression<any> | Variable<any>>(express
     return value;
 }
 
+export function verbe<const E extends Expression<any> | Variable<any>>(expression: E): ["verbe", E] {
+    const value: ["verbe", E] = ["verbe", expression];
+    validateComplementUsage(value);
+    return value;
+}
+
 export function composition<const R extends Element<any> | string | number, const N extends Composition[2]>(ref: R, name: N): ["composition", R, N];
 export function composition<const R extends Element<any> | string | number, const N extends Composition[2], const O extends Element<any> | undefined>(ref: R, name: N, of: O): O extends undefined ? ["composition", R, N] : ["composition", R, N, O];
 export function composition(ref: Element<any> | string | number, name: Composition[2], of?: Element<any>): Composition<any> {
@@ -230,8 +240,9 @@ export function phrase<
 // Les variables des portées parentes sont autorisées.
 
 export function contient<
-    const C extends Composition<any> | Complements<any> | Variable<any>,
+    const C extends Composition<any> | VerbeExpression<any> | Complements<any> | Variable<any>,
     const E extends C extends Composition<any> ? NomCommun | Variable<any>
+        : C extends VerbeExpression<any> ? Verbe | Qualificatif | Variable<any>
         : C extends Variable<any> ? Complement<any> | NomCommun : Complement<any>
 >(contenu: C, element: E): ["contient", C, E] {
     const expression: ["contient", C, E] = ["contient", contenu, element];
@@ -544,7 +555,7 @@ function getPrimitives(x:unknown, values=new Set<Primitive>(), visited=new WeakS
             case 'composition':visit(x[1]);visit(x[3]);break;
             case 'phrase':visit(x[1]);for(const complement of x.slice(3))visit(complement);break;
             case 'contient':
-                if(Array.isArray(x[1])&&x[1][0]==='composition') {visit(x[1]);break;}
+                if(Array.isArray(x[1])&&(x[1][0]==='composition'||x[1][0]==='verbe')) {visit(x[1]);break;}
                 if(!(Array.isArray(x[1])&&x[1][0]==='var'&&x[1].length===2))for(const complement of x[1] as unknown[])visit(complement);
                 if(typeof x[2]!=='string')visit(x[2]);break;
             default:for(const value of x.slice(1))visit(value);
@@ -617,7 +628,7 @@ function equal(
 function resolve(
     value: unknown,
     binding: Binding,
-    projectSubjects = true
+    projectValues = true
 ): unknown {
 
     if (Array.isArray(value)) {
@@ -633,9 +644,9 @@ function resolve(
             return binding.get(value[1]);
         }
 
-        if (value[0] === 'subject' && value.length === 2) {
-            const target = resolve(value[1], binding, projectSubjects);
-            return projectSubjects ? extractSubject(target) : ['subject', target];
+        if ((value[0] === 'subject' || value[0] === 'verbe') && value.length === 2) {
+            const target = resolve(value[1], binding, projectValues);
+            return projectValues ? (value[0] === 'subject' ? extractSubject(target) : extractVerbe(target)) : [value[0], target];
         }
 
         // Protection des variables locales
@@ -663,11 +674,11 @@ function resolve(
         }
 
         if ((value[0] === "composition" || value[0] === "phrase") && value.length >= 3) {
-            return [value[0], resolve(value[1], binding, projectSubjects), value[2], ...value.slice(3).map(child => resolve(child, binding, projectSubjects))];
+            return [value[0], resolve(value[1], binding, projectValues), value[2], ...value.slice(3).map(child => resolve(child, binding, projectValues))];
         }
 
         const quoted = ['not', 'and', 'or', '=>', '=', 'contient', 'switchCase'].includes(value[0]);
-        return value.map(e => resolve(e, binding, quoted ? false : projectSubjects));
+        return value.map(e => resolve(e, binding, quoted ? false : projectValues));
     }
 
     return value;
@@ -812,6 +823,10 @@ function evaluate(
         case "contient": {
             const contenu = resolve(e[1], b);
             const element = resolve(e[2], b);
+            if (Array.isArray(e[1]) && e[1][0] === 'verbe') {
+                const names = typeof contenu === 'string' ? [contenu] : Array.isArray(contenu) ? contenu : [];
+                return names.some((name: unknown) => equal(name, element));
+            }
             if (Array.isArray(contenu) && contenu[0] === 'composition') {
                 const names = Array.isArray(contenu[2]) ? contenu[2] : [contenu[2]];
                 return names.some((name: unknown) => equal(name, element));

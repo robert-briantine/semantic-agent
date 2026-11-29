@@ -52,7 +52,7 @@ Le nom d’une composition est un `NomCommun` ou une liste ordonnée `NomCommun[
 Les expressions se répartissent en deux catégories :
 
 - `ExpressionBoolean<T>` : booléens, `not`, `and`, `or`, `implies`, `switchCase`, `eq`, `contient`, `phrase`, `composition`, `all` et `exists`. Les opérateurs logiques, les branches de `switchCase`, les quantificateurs et les conditions de `select`/`query` exigent ce type.
-- `ExpressionValue<T>` : les expressions qui produisent une valeur, actuellement `subject`. Les futurs opérateurs de calcul pourront compléter ce type.
+- `ExpressionValue<T>` : les expressions qui produisent une valeur, actuellement `subject` et `verbe`. Les futurs opérateurs de calcul pourront compléter ce type.
 
 `Expression<T>` reste l’union des deux catégories. Les littéraux et variables restent des `Element`, et les propositions booléennes peuvent toujours être mémorisées comme contenus. Une valeur n’est pas convertie implicitement en condition : utiliser `eq(subject(...), true)` pour tester une projection booléenne, ou `eq(variable("ref"), subject(variable("c")))` pour la comparer à une référence. Cette séparation est contrôlée par TypeScript/Monaco et par les deux moteurs, y compris pour les tuples bruts et les règles imbriquées des scripts de l’API.
 
@@ -85,6 +85,16 @@ print(query(select({ sujet: "Ref", c: "complements", destinataire: "Ref" }, and(
 Les tuples `['phrase', sujet, verbe, ['var', 'c']]` et `['contient', ['var', 'c'], ['à', destinataire]]` sont également acceptés. `contient` accepte aussi une liste littérale, par exemple `contient([42, ["à", personne]], 42)`.
 
 `contient` accepte également une composition : `contient(composition(ref, ["voiture", "course"]), "voiture")` teste la présence exacte du nom dans sa liste. Un nom simple est traité comme une liste d’un élément. Seul le champ du nom est examiné, pas le sujet ni `of` ; les comparaisons conservent la casse et les accents. Ce test inspecte le tuple fourni sans exiger son enregistrement. Pour filtrer les compositions mémorisées, y compris imbriquées, utiliser `query(select({c:"Composition"}, contient(variable("c"), "voiture")))`. Le nom recherché est contrôlé dans le lexique. Une variable `string` peut aussi fournir ce nom, depuis son domaine habituel de valeurs enregistrées ; les noms de prédicats n’alimentent pas ce domaine. Les chaînes restent interdites comme éléments d’une liste de compléments.
+
+`verbe(expression)` construit `["verbe", expression]`, une `VerbeExpression<T>` de type `ExpressionValue<T>`. Dans une requête, elle extrait le champ d’indice 2 d’une `Phrase`, sans affirmer le fait : chaîne pour un verbe simple, liste complète et ordonnée pour un groupe verbal, qualificatif final compris. Un autre type d’opérande donne `undefined`. `contient(verbe(unePhrase), "croie")` teste la présence exacte du mot dans ce prédicat ; une chaîne simple compte comme une liste d’un élément. Le mot recherché est une chaîne ou une variable `string`, et peut aussi être le qualificatif final ; les verbes du prédicat restent contrôlés dans le lexique. Aucun rapprochement implicite entre `"croie"`, `"croit"` et `"croire"` n’est effectué. Pour rechercher parmi les phrases mémorisées :
+
+```ts
+query(select({ p: "Phrase" },
+    contient(verbe(variable("p")), "croie")
+));
+```
+
+La projection accepte aussi les expressions imbriquées, reste symbolique dans les règles citées et peut être comparée avec `eq`. Elle ne peut pas servir directement de condition booléenne. Les noms verbaux extraits n’alimentent pas le domaine des chaînes.
 
 Un complément direct, notamment le COD, s’écrit sans mot-clé : « envoie un rapport à Clara » devient `phrase(auteur, "envoie", rapport, ["à", clara])`. Les couples conservent les prépositions et locutions du texte, comme `à`, `sur`, `pour`, `avec`, `depuis` ou `à côté de` ; ne pas ajouter de rôle artificiel `"objet"`. Les types `Verbe`, `NomCommun`, `Qualificatif` et `Preposition` sont des chaînes documentées ; le moteur contrôle les verbes, noms communs, adjectifs de propriété et mots de liaison dans la table `lexique`, selon la colonne `nature`. Le guide de l’agent détaille ce repérage grammatical et les ambiguïtés à préserver. Le script **12. Prépositions** recherche les actions d’après « sur la table », « pour Clara avec Bruno » et « depuis le bureau ».
 

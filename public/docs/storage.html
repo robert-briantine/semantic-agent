@@ -29,6 +29,8 @@
                 <a href="#refs">refs — identités</a>
                 <a href="#compositions">compositions — propriétés</a>
                 <a href="#phrases">phrases — relations</a>
+                <a href="#subject">subject — sujet</a>
+                <a href="#verbe">verbe — prédicat</a>
                 <a href="#complements">Complement — compléments ordonnés</a>
                 <a href="#primitives">primitive_values — valeurs</a>
                 <a href="#arguments">fact_arguments — index des faits</a>
@@ -96,13 +98,22 @@
 
             <section aria-labelledby="subject">
                 <h3 id="subject">subject — extraire le premier élément d’un fait</h3>
-                <p>Le langage sépare <code>ExpressionBoolean</code> (conditions logiques, prédicats et comparaisons) et <code>ExpressionValue</code> (actuellement <code>subject</code>, puis les futurs calculs). <code>Expression</code> est leur union. Les opérateurs logiques et les conditions de requête exigent une expression booléenne : une projection doit être comparée avec <code>eq</code>, par exemple <code>eq(subject(...), true)</code>. Les moteurs refusent aussi les mélanges dans les tuples bruts.</p>
+                <p>Le langage sépare <code>ExpressionBoolean</code> (conditions logiques, prédicats et comparaisons) et <code>ExpressionValue</code> (actuellement <code>subject</code> et <code>verbe</code>, puis les futurs calculs). <code>Expression</code> est leur union. Les opérateurs logiques et les conditions de requête exigent une expression booléenne : une projection doit être comparée avec <code>eq</code>, par exemple <code>eq(subject(...), true)</code>. Les moteurs refusent aussi les mélanges dans les tuples bruts.</p>
                 <p><code>subject(expression)</code> construit <code>["subject", expression]</code>. Dans une requête, il extrait l’élément d’indice 1 d’une phrase ou d’une composition, y compris depuis une variable <code>Phrase</code> ou <code>Composition</code>. Les types et valeurs sont conservés ; un sujet absent ou un autre type d’expression donne <code>undefined</code>. Le fait inspecté n’est pas affirmé par cette extraction.</p>
                 <pre><code>query(select({c:"Composition", ref:"Ref"}, and(
     contient(variable("c"), "voiture"),
     eq(variable("ref"), subject(variable("c")))
 )));</code></pre>
                 <p>La projection ne crée aucune table. Elle est évaluée à la lecture et reste symbolique dans les règles citées comme contenus ; les variables locales restent protégées.</p>
+            </section>
+
+            <section aria-labelledby="verbe">
+                <h3 id="verbe">verbe — extraire le prédicat d’une phrase</h3>
+                <p><code>verbe(expression)</code> construit <code>["verbe", expression]</code>, une <code>ExpressionValue</code>. Dans une requête, il extrait le champ d’indice 2 d’une phrase ou d’une variable <code>Phrase</code> : chaîne pour un verbe simple, liste complète pour un groupe verbal, qualificatif final compris. Un autre opérande donne <code>undefined</code>. Le fait inspecté n’est pas affirmé et aucune table supplémentaire n’est créée.</p>
+                <p><code>contient(verbe(unePhrase), "croie")</code> teste la présence exacte du mot dans le prédicat. Une chaîne simple compte comme une liste d’un élément. Le mot recherché est une chaîne ou une variable <code>string</code>, et peut aussi être le qualificatif final libre. Les verbes du prédicat restent contrôlés dans le lexique ; les formes verbales restent distinctes et les noms de prédicats n’alimentent pas le domaine des chaînes. Les règles mémorisées conservent les projections symboliques et leurs variables locales.</p>
+                <pre><code>query(select({ p: "Phrase" },
+    contient(verbe(variable("p")), "croie")
+));</code></pre>
             </section>
 
             <section aria-labelledby="lexiques">

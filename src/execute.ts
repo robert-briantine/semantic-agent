@@ -2,7 +2,7 @@
 import ts from 'typescript';
 import * as api from './structure-langage-runtime';
 
-const names = ['Ref','variable','subject','composition','phrase','contient','all','exists','and','or','not','implies','switchCase','eq','select','quantification','query','addMemoryPhrase','addMemoryComposition','deleteReferences','memoryRef','memoryRelation','memoryComposition','print'] as const;
+const names = ['Ref','variable','subject','verbe','composition','phrase','contient','all','exists','and','or','not','implies','switchCase','eq','select','quantification','query','addMemoryPhrase','addMemoryComposition','deleteReferences','memoryRef','memoryRelation','memoryComposition','print'] as const;
 const functions = new Map<string,any>(names.map(name => [name, api[name]]));
 const constructors = new Set(['Ref']);
 const output:unknown[][] = [];

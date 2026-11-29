@@ -352,7 +352,7 @@ print(query(select({ nom: "string" }, exists({ rapport: "Ref", c: "complements" 
 
 // La console et l’agent reçoivent exactement les mêmes scripts autonomes.
 export function renderExampleScripts(): string {
-    const imports = 'import { Ref, variable, subject, composition, phrase, contient, all, exists, and, or, not, implies, switchCase, eq, select, query, addMemoryPhrase, addMemoryComposition, deleteReferences, print } from "./structure-langage-pour-ia";';
+    const imports = 'import { Ref, variable, subject, verbe, composition, phrase, contient, all, exists, and, or, not, implies, switchCase, eq, select, query, addMemoryPhrase, addMemoryComposition, deleteReferences, print } from "./structure-langage-pour-ia";';
     const sections = exampleScripts.map(script => '// ' + script.name + '\n// Mode : ' + script.mode + '. Chaque bloc représente un appel indépendant.\n{\n' + script.code + '\n}');
     return '// Fichier généré depuis src/example-scripts.ts par scripts/build-examples.cjs.\n'
         + '// Chaque exemple prépare ses données, affiche son résultat puis supprime ses données.\n'

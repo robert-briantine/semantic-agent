@@ -1,5 +1,5 @@
 import { validateExpressionUsage } from './validate-expressions';
-import { literalSubject } from './subject';
+import { literalProjection } from './subject';
 
 const stringComplementError = 'Chaîne interdite comme complément : utilisez une Ref typée avec addMemoryComposition (par exemple objet, "Rapport").';
 
@@ -9,7 +9,7 @@ const isVariable = (value: unknown): value is ['var', string] =>
     Array.isArray(value) && value.length === 2 && value[0] === 'var' && typeof value[1] === 'string';
 
 function validateValue(value: unknown, scope: Scope): void {
-    const projected = literalSubject(value);
+    const projected = literalProjection(value);
     if (typeof projected === 'string' || (isVariable(projected) && variableType(scope, projected[1]) === 'string')) {
         throw new Error(stringComplementError);
     }
@@ -18,7 +18,7 @@ function validateValue(value: unknown, scope: Scope): void {
 
 function validateComplement(value: unknown, scope: Scope): void {
     if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' &&
-        !['var', 'not', 'and', 'or', 'subject'].includes(value[0])) {
+        !['var', 'not', 'and', 'or', 'subject', 'verbe'].includes(value[0])) {
         validateValue(value[1], scope);
     } else validateValue(value, scope);
 }
@@ -34,8 +34,8 @@ function validateComplements(value: unknown, scope: Scope = {}): void {
         if (value[0] === 'est' && value.length >= 3) {
             throw new Error('Expression « est » remplacée : utilisez composition(...) ou ["composition", ...].');
         }
-        if (value[0] === 'subject') {
-            if (value.length !== 2) throw new Error('subject attend exactement une expression.');
+        if (value[0] === 'subject' || value[0] === 'verbe') {
+            if (value.length !== 2) throw new Error(`${value[0]} attend exactement une expression.`);
             validateComplements(value[1], scope);
             return;
         }
@@ -52,6 +52,15 @@ function validateComplements(value: unknown, scope: Scope = {}): void {
         } else if (value[0] === 'contient' && value.length === 3) {
             const variable = isVariable(value[1]) ? value[1][1] : undefined;
             const kind = variable === undefined ? undefined : variableType(scope, variable);
+            if (Array.isArray(value[1]) && value[1][0] === 'verbe') {
+                validateComplements(value[1], scope);
+                const searched = value[2];
+                const searchedType = isVariable(searched) ? variableType(scope, searched[1]) : undefined;
+                if (typeof searched !== 'string' && !(isVariable(searched) && (!searchedType || searchedType === 'string'))) {
+                    throw new Error('Mot ou variable string attendu dans contient(verbe(...), mot).');
+                }
+                return;
+            }
             const composition = (Array.isArray(value[1]) && value[1][0] === 'composition') || kind === 'Composition';
             if (composition) {
                 validateComplements(value[1], scope);

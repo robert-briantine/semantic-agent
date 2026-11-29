@@ -4,11 +4,15 @@ export function extractSubject(value: unknown): unknown {
         ? value[1] : undefined;
 }
 
+export function extractVerbe(value: unknown): unknown {
+    return Array.isArray(value) && value.length >= 3 && value[0] === 'phrase' ? value[2] : undefined;
+}
+
 // Résoudre les projections littérales pour contrôler les positions de compléments.
 // Une variable non liée reste symbolique jusqu’à l’exécution d’une requête.
-export function literalSubject(value: unknown): unknown {
-    if (!Array.isArray(value) || value[0] !== 'subject' || value.length !== 2) return value;
-    const target = literalSubject(value[1]);
-    if (Array.isArray(target) && (target[0] === 'var' || target[0] === 'subject')) return value;
-    return literalSubject(extractSubject(target));
+export function literalProjection(value: unknown): unknown {
+    if (!Array.isArray(value) || !['subject', 'verbe'].includes(value[0]) || value.length !== 2) return value;
+    const target = literalProjection(value[1]);
+    if (Array.isArray(target) && ['var', 'subject', 'verbe'].includes(target[0])) return value;
+    return value[0] === 'verbe' ? extractVerbe(target) : literalProjection(extractSubject(target));
 }

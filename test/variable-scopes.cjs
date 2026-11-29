@@ -45,6 +45,21 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             const invalidPhraseName: Phrase = ["phrase", undefined, ["dort", false]];
             const rawProjection: Expression = ["subject", ["composition", new Ref(), ["voiture", "course"]]];
             const valueExpression: ExpressionValue = projection;
+            const verbProjection: VerbeExpression = verbe(phrase(new Ref(), ["a", "été", "vérifié"]));
+            const verbValue: ExpressionValue = verbProjection;
+            const verbCondition: ExpressionBoolean = contient(verbProjection, "vérifié");
+            const rawVerbValue: ExpressionValue = ["verbe", ["phrase", undefined, "croie"]];
+            const verbRow: Phrase = query(select({ p: "Phrase" }, contient(verbe(variable("p")), "croie")))[0].p;
+            query(select({ p: "Phrase", mot: "string" }, contient(verbe(variable("p")), variable("mot"))));
+            function verbUnion(target: VerbeExpression | Composition) { return contient(target, "marche"); }
+            // @ts-expect-error Une projection verbale est une valeur, pas une condition.
+            not(verbProjection);
+            // @ts-expect-error Le mot recherché doit être une chaîne ou une variable.
+            contient(verbProjection, new Ref());
+            // @ts-expect-error Une Ref brute n'est pas une expression à inspecter.
+            verbe(new Ref());
+            // @ts-expect-error La variable de phrase doit être déclarée.
+            select({}, contient(verbe(variable("absent")), "croie"));
             const booleanExpression: ExpressionBoolean = eq(valueExpression, new Ref());
             const anyExpression: Expression = booleanExpression;
             const booleanFact: ExpressionBoolean = composition(new Ref(), "personne");
@@ -127,7 +142,7 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             // @ts-expect-error Query avec une expression précise conserve la vérification.
             const invalid: Query<{}, typeof captured> = ["select", {}, captured];
         `;
-        const imports = 'Ref, Query, Expression, ExpressionBoolean, ExpressionValue, Subject, Phrase, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, subject, variable, eq, and, or, not, implies, switchCase, quantification';
+        const imports = 'Ref, Query, Expression, ExpressionBoolean, ExpressionValue, Subject, VerbeExpression, Phrase, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, subject, verbe, variable, eq, and, or, not, implies, switchCase, quantification';
         const variants = [
             ['monaco', 'export {};'],
             ['sqlite', `import { ${imports} } from ${JSON.stringify(resolve('src/structure-langage-runtime'))};`],
