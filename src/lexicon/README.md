@@ -20,6 +20,9 @@ de données s'applique aux fichiers de vocabulaire dérivés.
   auxiliaires présents dans la source sont inclus.
 - Noms communs : lemmes `NOM` rencontrés au singulier, invariables ou sans
   indication de nombre (`s`, `i`, vide), soit 43 654 entrées.
+- Adjectifs : lemmes `ADJ`, soit 13 082 entrées, dont `vérifiable`.
+  Utiliser le lemme, généralement au masculin singulier, dans une composition
+  de propriété séparée : `composition(ref, "vérifiable")`.
 - Normalisation : Unicode NFC, minuscules, apostrophe ASCII, espaces externes retirés.
 - Les accents sont conservés. Les formes fléchies sont importées pour les verbes ;
   les noms restent des lemmes singuliers ou invariables.
@@ -28,14 +31,17 @@ Les phrases utilisent la forme conjuguée du passage source. Aucune conjugaison
 ni lemmatisation n'est appliquée implicitement aux faits ou aux requêtes :
 `mange`, `mangent` et `manger` restent des prédicats distincts. Seules les formes
 présentes dans la source sont importées, sans génération de conjugaisons ou de
-temps composés supplémentaires. La version `lexique-4.15-conjugaisons-1` déclenche
-la mise à jour automatique des anciennes bases limitées aux infinitifs.
+temps composés supplémentaires. La version `lexique-4.15-adjectifs-1` déclenche
+la mise à jour automatique des anciennes bases avec les adjectifs et, si besoin,
+les conjugaisons.
 
 Le fichier indique la version, l'URL et le SHA-256 du fichier source.
 Il s'agit d'un vocabulaire fini : un mot français rare ou récent peut manquer.
 Les noms propres et les valeurs textuelles des faits ne sont pas contrôlés
-par ces listes. Les qualificatifs restent libres : aucune catégorie
-d'adjectifs/adverbes n'est chargée.
+par ces listes. Les adjectifs ont leur propre nature `adjectif` dans la table
+`lexique` ; ils sont acceptés comme prédicat simple de composition, sans être
+classés comme noms communs. Les listes de noms composés restent limitées aux noms
+communs. Les qualificatifs adverbiaux des verbes restent libres.
 
 `prepositions.json` conserve les 140 prépositions et locutions proposées dans
 le projet. Les 8 conjonctions déjà utilisées pour les propositions imbriquées

@@ -3,12 +3,13 @@ import french from './lexicon/french.json';
 import links from './lexicon/prepositions.json';
 
 export const vocabularyTables = ['lexique'] as const;
-export type WordKind = 'verbe' | 'nom' | 'preposition';
+export type WordKind = 'verbe' | 'nom' | 'adjectif' | 'preposition';
 export type WordLookup = (kind: WordKind, word: string) => boolean;
 export const normalizeWord = (word: string) => word.normalize('NFC').trim().toLocaleLowerCase('fr').replaceAll('’', "'");
 const lists = {
     verbe: new Set(french.verbes.map(normalizeWord)),
     nom: new Set(french.nomsCommuns.map(normalizeWord)),
+    adjectif: new Set(french.adjectifs.map(normalizeWord)),
     preposition: new Set([...links.prepositions, ...links.conjonctions].map(normalizeWord))
 };
 export const bundledWordLookup: WordLookup = (kind, word) => lists[kind].has(normalizeWord(word));
@@ -18,6 +19,7 @@ export function initializeVocabulary(db: DatabaseSync): WordLookup {
     const groups = [
         { source: french.version, words: french.verbes, nature: 'verbe' },
         { source: french.version, words: french.nomsCommuns, nature: 'nom' },
+        { source: french.version, words: french.adjectifs, nature: 'adjectif' },
         { source: links.version, words: links.prepositions, nature: 'préposition' },
         { source: links.version, words: links.conjonctions, nature: 'conjonction' }
     ];
@@ -48,6 +50,7 @@ export function initializeVocabulary(db: DatabaseSync): WordLookup {
     const statements = {
         verbe: db.prepare("SELECT 1 FROM lexique WHERE mot=? AND nature='verbe'"),
         nom: db.prepare("SELECT 1 FROM lexique WHERE mot=? AND nature='nom'"),
+        adjectif: db.prepare("SELECT 1 FROM lexique WHERE mot=? AND nature='adjectif'"),
         preposition: db.prepare("SELECT 1 FROM lexique WHERE mot=? AND nature IN ('préposition','conjonction')")
     };
     return (kind, word) => !!statements[kind].get(normalizeWord(word));
@@ -57,9 +60,16 @@ function checkWord(kind: WordKind, word: unknown, known: WordLookup): void {
     const valid = typeof word === 'string' && word.length > 0 && known(kind, word);
     if (valid) return;
     const message = kind === 'verbe' ? 'Verbe ou forme conjuguée inconnue' :
-        kind === 'nom' ? 'Nom commun inconnu ou non singulier' : 'Préposition ou locution inconnue';
+        kind === 'nom' ? 'Nom commun inconnu ou non singulier' :
+        kind === 'adjectif' ? 'Adjectif inconnu' : 'Préposition ou locution inconnue';
     const nature = kind === 'preposition' ? "'préposition' ou 'conjonction'" : `'${kind}'`;
     throw new Error(`${message} : « ${String(word)} ». Consultez lexique (nature ${nature}).`);
+}
+
+// Un nom simple peut aussi exprimer une propriété adjectivale ; une liste reste un nom composé.
+function checkCompositionWord(word: unknown, known: WordLookup): void {
+    if (typeof word === 'string' && word.length > 0 && (known('nom', word) || known('adjectif', word))) return;
+    throw new Error(`Nom commun inconnu ou non singulier, ou adjectif inconnu : « ${String(word)} ». Consultez lexique (nature 'nom' ou 'adjectif').`);
 }
 
 function checkName(kind: 'verbe' | 'nom', value: unknown, known: WordLookup): void {
@@ -67,7 +77,7 @@ function checkName(kind: 'verbe' | 'nom', value: unknown, known: WordLookup): vo
         if (Array.isArray(value)) {
             if (!value.length) throw new Error('Nom composé invalide : la liste de noms communs ne peut pas être vide.');
             for (const word of value) checkWord('nom', word, known);
-        } else checkWord('nom', value, known);
+        } else checkCompositionWord(value, known);
         return;
     }
     if (Array.isArray(value)) {
@@ -101,11 +111,11 @@ export function validateVocabulary(value: unknown, known: WordLookup = bundledWo
             const target = value[1];
             if (Array.isArray(target) && target[0] === 'composition') {
                 validateVocabulary(target, known);
-                if (!(Array.isArray(value[2]) && value[2][0] === 'var')) checkWord('nom', value[2], known);
+                if (!(Array.isArray(value[2]) && value[2][0] === 'var')) checkCompositionWord(value[2], known);
                 return;
             }
             if (Array.isArray(target) && target[0] === 'var' && typeof value[2] === 'string') {
-                checkWord('nom', value[2], known);
+                checkCompositionWord(value[2], known);
                 return;
             }
             if (Array.isArray(value[1]) && value[1][0] !== 'var') {

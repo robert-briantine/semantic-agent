@@ -8,7 +8,7 @@ const { exampleScripts } = require('../dist/example-scripts');
 const french = require('../dist/lexicon/french.json');
 const links = require('../dist/lexicon/prepositions.json');
 const lexicalCounts = {
-    lexique: french.verbes.length + french.nomsCommuns.length + links.prepositions.length + links.conjonctions.length
+    lexique: french.verbes.length + french.nomsCommuns.length + french.adjectifs.length + links.prepositions.length + links.conjonctions.length
 };
 
 async function startServer(t) {

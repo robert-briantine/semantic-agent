@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Importer les verbes avec leurs formes fléchies et les noms de Lexique 4.15."""
+"""Importer les verbes, noms et adjectifs de Lexique 4.15."""
 import argparse
 import csv
 import hashlib
@@ -28,7 +28,7 @@ def main():
         license_text = archive.read('Lexique 415/CC.BY.SA.txt')
         readme = archive.read('Lexique 415/README-Lexique.txt')
     rows = csv.DictReader(io.StringIO(source.decode('utf-8-sig')), delimiter='\t', quoting=csv.QUOTE_NONE)
-    verbs, infinitives, nouns = set(), set(), set()
+    verbs, infinitives, nouns, adjectives = set(), set(), set(), set()
     for row in rows:
         lemma = normalize(row['4_Lemme'])
         if not lemma:
@@ -41,14 +41,16 @@ def main():
                 verbs.add(form)
         if row['5_Cgram'] == 'NOM' and row['8_Nombre'] in ('s', 'i', ''):
             nouns.add(lemma)
+        if row['5_Cgram'] == 'ADJ':
+            adjectives.add(lemma)
     ROOT.mkdir(exist_ok=True)
-    result = {'version': 'lexique-4.15-conjugaisons-1', 'source': URL, 'sha256': hashlib.sha256(source).hexdigest(),
+    result = {'version': 'lexique-4.15-adjectifs-1', 'source': URL, 'sha256': hashlib.sha256(source).hexdigest(),
               'nombreInfinitifs': len(infinitives),
-              'verbes': sorted(verbs), 'nomsCommuns': sorted(nouns)}
+              'verbes': sorted(verbs), 'nomsCommuns': sorted(nouns), 'adjectifs': sorted(adjectives)}
     (ROOT / 'french.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     (ROOT / 'LICENSE-Lexique.txt').write_bytes(license_text)
     (ROOT / 'README-Lexique.txt').write_bytes(readme)
-    print(f'{len(verbs)} formes verbales, dont {len(infinitives)} infinitifs ; {len(nouns)} noms communs.')
+    print(f'{len(verbs)} formes verbales, dont {len(infinitives)} infinitifs ; {len(nouns)} noms communs ; {len(adjectives)} adjectifs.')
 
 
 if __name__ == '__main__':

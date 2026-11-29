@@ -88,7 +88,7 @@ export type Phrase<T extends Variables = {}> = [
 
 // Composition
 
-/** Représentation unique d’une composition, également utilisable comme expression. */
+/** Composition : nom commun, liste de noms communs ou adjectif seul pour une propriété. */
 export type Composition<T extends Variables = {}> = [
     "composition", Element<T> | string | number, NomCommun | NomCommun[], Element<T>?
 ];

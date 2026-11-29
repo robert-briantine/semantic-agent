@@ -21,6 +21,7 @@ test('Lexique unique : initialisation locale, catégories, pas de doublons et co
     const countByNature = Object.fromEntries(before.map(row => [row.nature, row.n]));
     assert.ok(countByNature.verbe > 88000);
     assert.ok(countByNature.nom > 43000);
+    assert.ok(countByNature.adjectif > 13000);
     assert.equal(countByNature['préposition'], 140);
     assert.equal(countByNature.conjonction, 8);
     assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'lexique%' ORDER BY name").all().map(row => row.name), ['lexique']);
@@ -29,6 +30,7 @@ test('Lexique unique : initialisation locale, catégories, pas de doublons et co
         assert.ok(db.prepare("SELECT 1 FROM lexique WHERE nature='verbe' AND mot=?").get(form), form);
     }
     assert.ok(db.prepare("SELECT 1 FROM lexique WHERE nature='nom' AND mot='voiture'").get());
+    assert.equal(db.prepare("SELECT nature FROM lexique WHERE mot='vérifiable'").get().nature, 'adjectif');
     assert.ok(!db.prepare("SELECT 1 FROM lexique WHERE nature='nom' AND mot='voitures'").get());
     assert.equal(db.prepare("SELECT nature FROM lexique WHERE mot='à cause de'").get().nature, 'préposition');
     assert.equal(db.prepare("SELECT nature FROM lexique WHERE mot='parce que'").get().nature, 'conjonction');
@@ -44,6 +46,32 @@ test('Lexique unique : initialisation locale, catégories, pas de doublons et co
 });
 
 for (const [name, library] of [['SQLite', api], ['RAM', memory]]) {
+    test(`${name} : vérifiable est une propriété adjectivale contrôlée dans le lexique`, t => {
+        const runtime = name === 'SQLite' ? new api.Runtime(':memory:') : memory;
+        if (name === 'RAM') memory.clearMemory();
+        t.after(() => name === 'SQLite' ? runtime.close() : memory.clearMemory());
+        const { Ref, select, variable, phrase, composition, contient } = library;
+        const ref = new Ref();
+        runtime.addMemoryComposition(ref, 'vérifiable');
+        assert.deepEqual(runtime.query(select({}, composition(ref, 'vérifiable'))), [{}]);
+        assert.deepEqual(runtime.query(select({}, contient(composition(ref, 'vérifiable'), 'vérifiable'))), [{}]);
+        assert.deepEqual(runtime.query(select({ c: 'Composition' }, contient(variable('c'), 'vérifiable'))), [
+            { c: composition(ref, 'vérifiable') }
+        ]);
+        runtime.addMemoryPhrase(ref, 'pense', composition(ref, 'vérifiable'));
+        assert.deepEqual(runtime.query(select({}, phrase(ref, 'pense', composition(ref, 'vérifiable')))), [{}]);
+        runtime.addMemoryComposition(ref, 'VE\u0301RIFIABLE');
+        // La normalisation reconnaît le mot, sans modifier le prédicat mémorisé.
+        assert.deepEqual(runtime.query(select({}, composition(ref, 'VE\u0301RIFIABLE'))), [{}]);
+        for (const word of ['adjectifinconnuzyx', 'vérifiables']) {
+            assert.throws(() => runtime.addMemoryComposition(ref, word), /Nom commun inconnu.*adjectif inconnu/);
+            assert.throws(() => runtime.query(select({ c: 'Composition' }, contient(variable('c'), word))), /Nom commun inconnu.*adjectif inconnu/);
+        }
+        assert.throws(() => runtime.addMemoryPhrase(ref, 'vérifiable'), /Verbe ou forme conjuguée inconnue/);
+        // Les noms composés restent des listes de noms ; une propriété est un fait séparé.
+        assert.throws(() => runtime.addMemoryComposition(ref, ['rapport', 'vérifiable']), /Nom commun inconnu/);
+    });
+
     test(`${name} : mots connus par catégorie, formes canoniques et contrôle des expressions imbriquées`, t => {
         const runtime = name === 'SQLite' ? new api.Runtime(':memory:') : memory;
         if (name === 'RAM') memory.clearMemory();
@@ -124,6 +152,22 @@ test('Dictionnaire : une base limitée aux infinitifs reçoit les conjugaisons s
         assert.equal(db.prepare('SELECT count(*) AS n FROM lexique').get().n, count);
         assert.equal(runtime.query(api.select({}, api.phrase(p, 'mange'))).length, 1);
     } finally { runtime.close(); }
+});
+
+test('Dictionnaire : une base existante reçoit les adjectifs sans doublons ni perte des ajouts manuels', t => {
+    const db = new DatabaseSync(':memory:');
+    t.after(() => db.close());
+    db.exec(`CREATE TABLE lexique(mot TEXT NOT NULL,source TEXT NOT NULL,nature TEXT NOT NULL,PRIMARY KEY(mot,nature)) WITHOUT ROWID;
+        INSERT INTO lexique VALUES ('manger','lexique-4.15-conjugaisons-1','verbe'),
+            ('personne','lexique-4.15-conjugaisons-1','nom'),('vérifiable','manuel','adjectif')`);
+    const known = initializeVocabulary(db);
+    assert.ok(known('adjectif', 'vérifiable'));
+    assert.ok(known('adjectif', 'invérifiable'));
+    assert.ok(!known('nom', 'vérifiable'));
+    assert.equal(db.prepare("SELECT source FROM lexique WHERE mot='vérifiable' AND nature='adjectif'").get().source, 'manuel');
+    const before = db.prepare('SELECT * FROM lexique ORDER BY mot,nature').all();
+    initializeVocabulary(db);
+    assert.deepEqual(db.prepare('SELECT * FROM lexique ORDER BY mot,nature').all(), before);
 });
 
 function legacyLexicon(db) {
