@@ -2,7 +2,7 @@ import express, { Request, Response, NextFunction } from 'express';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { mkdirSync } from 'node:fs';
-import { ScriptStore } from './scripts';
+import { ScriptStore, ScriptError } from './scripts';
 import { Runtime } from './runtime';
 import { buildAgentPrompt } from './agent-prompt';
 import { AgentCallStore } from './agent-calls';
@@ -97,6 +97,52 @@ app.post('/api/database/query',(req,res)=>{
     databaseRequest(res,{action:'query',sql,limit,offset});
 });
 app.get('/api/scripts',(_req,res)=>res.json(scripts.list()));
+function scriptFailure(error: unknown, res: Response, next: NextFunction) {
+    if (error instanceof ScriptError) { res.status(error.status).json({error:error.message}); return; }
+    if (error instanceof Error && error.message.includes('UNIQUE constraint failed: saved_scripts.name')) {
+        res.status(409).json({error:'Un script porte déjà ce nom. Chargez-le pour le modifier ou choisissez un autre nom.'}); return;
+    }
+    next(error);
+}
+app.post('/api/scripts/autosave',(req,res,next)=>{
+    if(busy){res.status(429).json({error:'Une modification ou une exécution est déjà en cours.'});return;}
+    const {id,name='',code,mode='read',createIfMissing=false,baseUpdatedAt}=req.body??{};
+    if(typeof id!=='string'||!id.length||id.length>128||typeof name!=='string'||name.trim().length>120||
+        typeof code!=='string'||code.length>60000||!['read','write'].includes(mode)||typeof createIfMissing!=='boolean'||
+        (baseUpdatedAt!==undefined&&typeof baseUpdatedAt!=='string')) {
+        res.status(400).json({error:'Identifiant, nom (120 caractères maximum), code (60000 caractères maximum), mode et version de base valides requis.'});return;
+    }
+    try {res.json(scripts.autosave(id,{name:name.trim(),code,mode},createIfMissing,baseUpdatedAt));}
+    catch(error){scriptFailure(error,res,next);}
+});
+app.delete('/api/scripts/history',(_req,res,next)=>{
+    if(busy){res.status(429).json({error:'Une modification ou une exécution est déjà en cours.'});return;}
+    try {res.json({ok:true,deleted:scripts.clearHistory()});}catch(error){scriptFailure(error,res,next);}
+});
+app.get('/api/scripts/:id/history',(req,res,next)=>{
+    const limit=Number(req.query.limit??50),offset=Number(req.query.offset??0);
+    if(!Number.isSafeInteger(limit)||limit<1||limit>100||!Number.isSafeInteger(offset)||offset<0) {
+        res.status(400).json({error:'Limite de 1 à 100 et décalage positif ou nul requis.'});return;
+    }
+    try {res.json(scripts.history(req.params.id,limit,offset));}catch(error){scriptFailure(error,res,next);}
+});
+app.get('/api/scripts/:id/history/:version',(req,res,next)=>{
+    const version=Number(req.params.version);
+    if(!Number.isSafeInteger(version)||version<1){res.status(400).json({error:'Version invalide.'});return;}
+    try {const value=scripts.version(req.params.id,version);if(!value){res.status(404).json({error:'Version introuvable.'});return;}res.json(value);}
+    catch(error){scriptFailure(error,res,next);}
+});
+app.post('/api/scripts/:id/history/:version/restore',(req,res,next)=>{
+    if(busy){res.status(429).json({error:'Une modification ou une exécution est déjà en cours.'});return;}
+    const version=Number(req.params.version),baseUpdatedAt=req.body?.baseUpdatedAt;
+    if(!Number.isSafeInteger(version)||version<1||typeof baseUpdatedAt!=='string') {res.status(400).json({error:'Version et date de base requises.'});return;}
+    try {const script=scripts.restore(req.params.id,version,baseUpdatedAt);if(!script){res.status(404).json({error:'Version introuvable.'});return;}res.json(script);}
+    catch(error){scriptFailure(error,res,next);}
+});
+app.delete('/api/scripts/:id/history',(req,res,next)=>{
+    if(busy){res.status(429).json({error:'Une modification ou une exécution est déjà en cours.'});return;}
+    try {res.json({ok:true,deleted:scripts.clearHistory(req.params.id)});}catch(error){scriptFailure(error,res,next);}
+});
 app.get('/api/scripts/:id',(req,res)=>{
     const script=scripts.get(req.params.id);
     if(!script){res.status(404).json({error:'Script introuvable'});return;}
@@ -105,23 +151,15 @@ app.get('/api/scripts/:id',(req,res)=>{
 function saveScript(req:Request,res:Response,next:NextFunction,id?:string,clone=false) {
     if(busy){res.status(429).json({error:'Une modification ou une exécution est déjà en cours.'});return;}
     const {name,code,mode='read'}=req.body??{};
-    if(typeof name!=='string'||!name.trim()||name.trim().length>120||typeof code!=='string'||code.length>60000||(mode!=='read'&&mode!=='write')) {
+    if(typeof name!=='string'||!name.trim()||name.trim().length>120||typeof code!=='string'||code.length>60000||(mode!=='read'&&mode!=='write')||(req.body.baseUpdatedAt!==undefined&&typeof req.body.baseUpdatedAt!=='string')) {
         res.status(400).json({error:'Nom requis (120 caractères maximum), code limité à 60000 caractères et mode read ou write.'});return;
     }
     try {
         const input={name:name.trim(),code,mode};
-        const script=id?scripts.update(id,input):clone?scripts.clone(input):scripts.create(input);
+        const script=id?scripts.update(id,input,req.body.baseUpdatedAt):clone?scripts.clone(input):scripts.create(input);
         if(!script){res.status(404).json({error:'Script introuvable'});return;}
         res.status(id?200:201).json(script);
-    } catch(error) {
-        if(error instanceof Error&&error.message==='Clonez cet exemple pour le modifier.') {
-            res.status(409).json({error:error.message});return;
-        }
-        if(error instanceof Error&&error.message.includes('UNIQUE constraint failed: saved_scripts.name')) {
-            res.status(409).json({error:'Un script porte déjà ce nom. Chargez-le pour le modifier ou choisissez un autre nom.'});return;
-        }
-        next(error);
-    }
+    } catch(error) { scriptFailure(error,res,next); }
 }
 app.post('/api/scripts',(req,res,next)=>saveScript(req,res,next));
 app.post('/api/scripts/clone',(req,res,next)=>saveScript(req,res,next,undefined,true));

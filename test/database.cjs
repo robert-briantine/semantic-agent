@@ -47,12 +47,12 @@ async function startServer(t) {
     }) };
 }
 
-test('SQLite : les neuf tables, dont le lexique chargé, sont consultables avant toute exécution', async t => {
+test('SQLite : les dix tables, dont le lexique chargé, sont consultables avant toute exécution', async t => {
     const { request, query } = await startServer(t);
     const response = await request('/api/database/tables');
     assert.equal(response.status, 200);
     const { tables } = await response.json();
-    assert.deepEqual(tables.map(table => table.name), ['Complement', 'agent_calls', 'compositions', 'fact_arguments', 'lexique', 'phrases', 'primitive_values', 'refs', 'saved_scripts']);
+    assert.deepEqual(tables.map(table => table.name), ['Complement', 'agent_calls', 'compositions', 'fact_arguments', 'lexique', 'phrases', 'primitive_values', 'refs', 'saved_scripts', 'script_history']);
     for (const table of tables) {
         assert.equal(table.rowCount, lexicalCounts[table.name] ?? (table.name === 'saved_scripts' ? exampleScripts.length : 0));
         assert.ok(table.sql.startsWith('CREATE TABLE'));
@@ -92,7 +92,7 @@ test('SQLite : faits et scripts, pagination, jointures et valeurs JSON', async t
     assert.deepEqual(scripts.rows, [{ name: 'Alice', mode: 'write' }]);
     const metadata = await (await request('/api/database/tables')).json();
     assert.deepEqual(Object.fromEntries(metadata.tables.map(table => [table.name, table.rowCount])), {
-        Complement: 0, agent_calls: 0, compositions: 3, fact_arguments: 7, ...lexicalCounts, phrases: 1, primitive_values: 3, refs: 1, saved_scripts: exampleScripts.length + 1
+        Complement: 0, agent_calls: 0, compositions: 3, fact_arguments: 7, ...lexicalCounts, phrases: 1, primitive_values: 3, refs: 1, saved_scripts: exampleScripts.length + 1, script_history: 1
     });
     const values = await query("SELECT 1 AS valeur, 2 AS valeur, NULL AS vide, 9007199254740993 AS grand, x'00ff' AS binaire;");
     assert.deepEqual(values.columns, ['valeur', 'valeur:1', 'vide', 'grand', 'binaire']);

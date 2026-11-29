@@ -7,7 +7,7 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { inspectDatabase } = require('../dist/database');
 const { vocabularyTables } = require('../dist/vocabulary');
-const preservedTables = new Set(['saved_scripts', ...vocabularyTables]);
+const preservedTables = new Set(['saved_scripts', 'script_history', ...vocabularyTables]);
 
 async function setup(t) {
     const dir = mkdtempSync(join(tmpdir(), 'semantic-agent-calls-'));

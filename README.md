@@ -15,16 +15,22 @@ Serveur local sur http://127.0.0.1:3000 ; MEMORY_DB, PORT et HOST configurables.
 | GET /api/library | Source `src/structure-langage-pour-ia.ts` |
 | GET /api/examples | Traductions générées depuis le catalogue de scripts |
 | GET /api/prompt | Prompt complet assemblé dynamiquement : instructions, URL d’exécution, librairie et exemples |
-| POST /api/execute | Exécution de la console graphique, sans historique |
+| POST /api/execute | Exécution de la console graphique, sans historique d’exécution |
 | POST /api/agent/execute | Exécution de l’agent avec `source`, `code`, `mode`, historisée |
 | GET /api/agent/calls | Historique paginé (`limit`, `offset`) |
 | GET /api/agent/calls/:id | Texte source, code traduit et réponse d’un appel |
-| POST /api/database/reset | Vider la mémoire et l’historique en conservant les scripts (`confirm: "RAZ"`) |
+| POST /api/database/reset | Vider la mémoire et l’historique de l’agent, conserver scripts et versions (`confirm: "RAZ"`) |
 | GET /api/scripts | Liste des scripts enregistrés |
 | POST /api/scripts/clone | Cloner le code et le mode fournis avec un nom de copie disponible |
 | POST /api/scripts | Enregistrer un nouveau script (`name`, `code`, `mode`) |
 | GET /api/scripts/:id | Recharger un script |
-| PUT /api/scripts/:id | Modifier ou renommer un script |
+| PUT /api/scripts/:id | Modifier ou renommer un script (`baseUpdatedAt` facultatif) |
+| POST /api/scripts/autosave | Sauvegarde automatique (`id`, `name`, `code`, `mode`, `createIfMissing`, `baseUpdatedAt`) |
+| GET /api/scripts/:id/history | Versions paginées (`limit`, `offset`) |
+| GET /api/scripts/:id/history/:version | Nom, code et mode d’une version |
+| POST /api/scripts/:id/history/:version/restore | Restaurer une version sans exécution (`baseUpdatedAt`) |
+| DELETE /api/scripts/:id/history | Effacer les versions d’un script, en conservant son état courant |
+| DELETE /api/scripts/history | Effacer toutes les versions, sans supprimer les scripts |
 | GET /api/database/tables | Tables SQLite, colonnes et nombre de lignes |
 | POST /api/database/query | Requête SQL de lecture (`sql`, `limit`, `offset`) |
 | POST /api/refs/preview | Aperçu des faits liés à une sélection (`refIds`) |
@@ -150,13 +156,13 @@ docker run --rm -p 127.0.0.1:3000:3000 -v semantic-memory:/app/data semantic-age
 
 ## Console web
 
-La page **Stockage SQLite**, accessible depuis la documentation ou à l’adresse `/docs/storage.html`, décrit les neuf tables (`refs`, `compositions`, `phrases`, `Complement`, `primitive_values`, `fact_arguments`, `saved_scripts`, `agent_calls`, `lexique`), leurs colonnes et index, le format JSON et les transactions. Un exemple montre comment une information est enregistrée puis retrouvée.
+La page **Stockage SQLite**, accessible depuis la documentation ou à l’adresse `/docs/storage.html`, décrit les dix tables (`refs`, `compositions`, `phrases`, `Complement`, `primitive_values`, `fact_arguments`, `saved_scripts`, `script_history`, `agent_calls`, `lexique`), leurs colonnes et index, le format JSON et les transactions. Un exemple montre comment une information est enregistrée puis retrouvée.
 
 L’onglet **Base SQLite** de la console (`/#database`) permet de consulter chaque table avec ses colonnes et son nombre de lignes. Cliquer sur une table prépare et exécute une requête de lecture. Le champ SQL accepte les requêtes `SELECT` et `WITH`, les filtres, jointures et fonctions JSON SQLite ; Ctrl+Entrée / Cmd+Entrée lance la requête. Les résultats sont paginés et copiables en JSON. **Actualiser** recharge les compteurs et les résultats après une acquisition. Le script TypeScript est conservé pendant les changements d’onglet.
 
 Dans `compositions`, `name` contient le texte brut pour un nom simple (`name_is_list = 0`) ou le tableau JSON complet pour un nom composé (`name_is_list = 1`). Le marqueur distingue également une liste d’une chaîne qui ressemblerait à du JSON. La colonne `qualifier` est supprimée des compositions à la migration. Dans `phrases`, `name` et `qualifier` conservent le verbe et son qualificatif en texte brut. Les arguments et les objets complets restent en JSON. Les anciennes bases sont migrées automatiquement à l’ouverture, en conservant les faits, leurs identifiants et leurs propriétaires.
 
-`POST /api/database/query` accepte par exemple `{"sql":"SELECT * FROM compositions;","limit":50,"offset":0}` et renvoie `columns`, `rows`, `limit`, `offset` et `hasMore`. La limite par défaut est de 100 lignes, avec un maximum de 1000. Les requêtes s’exécutent dans un processus séparé sur une connexion SQLite en lecture seule, avec un délai de 5 secondes et une taille de réponse limitée à 4 Mo. Les entiers hors de la plage exacte de JavaScript sont renvoyés sous forme de chaînes, et les BLOB en hexadécimal. Les neuf tables sont initialisées au démarrage du serveur.
+`POST /api/database/query` accepte par exemple `{"sql":"SELECT * FROM compositions;","limit":50,"offset":0}` et renvoie `columns`, `rows`, `limit`, `offset` et `hasMore`. La limite par défaut est de 100 lignes, avec un maximum de 1000. Les requêtes s’exécutent dans un processus séparé sur une connexion SQLite en lecture seule, avec un délai de 5 secondes et une taille de réponse limitée à 4 Mo. Les entiers hors de la plage exacte de JavaScript sont renvoyés sous forme de chaînes, et les BLOB en hexadécimal. Les dix tables sont initialisées au démarrage du serveur.
 
 La page **Documentation API**, accessible depuis la console ou à l’adresse `/docs/`, affiche en lecture seule la source `structure-langage-pour-ia.ts` (`GET /api/library`), le prompt complet assemblé dynamiquement (`GET /api/prompt`) et les exemples (`GET /api/examples`). Les documents sont chargés directement depuis l’API et peuvent être actualisés, copiés ou téléchargés. Les liens `/docs/#library`, `/docs/#prompt` et `/docs/#examples` ouvrent directement le document choisi. Le lien de la console ouvre la documentation dans un nouvel onglet pour conserver le script en cours.
 
@@ -187,11 +193,17 @@ L’éditeur utilise Monaco avec coloration, autocomplétion, signatures et diag
 
 Les suggestions s’ouvrent aussi dans les chaînes : les déclarations de `select`, `all` et `exists` proposent `"Ref"`, `"Phrase"`, `"Composition"`, `"string"`, `"number"`, `"boolean"` et `"complements"`. Dans `variable("…")`, l’éditeur propose les noms déclarés dans la portée courante, y compris ceux des quantificateurs englobants. Ctrl+Espace permet de rouvrir les suggestions manuellement.
 
-Pour réutiliser un script, renseigner son nom puis cliquer sur **Enregistrer** (ou Ctrl+S / Cmd+S). Son nom, son code et son mode sont conservés sur le serveur dans la base `MEMORY_DB`, y compris après un redémarrage. Sélectionner un script dans **Scripts enregistrés**, cliquer sur **Charger**, puis sur **Exécuter le script** pour le rejouer. Charger ou enregistrer un script ne l’exécute pas ; un script en mode écriture demande toujours confirmation avant son exécution. **Enregistrer** met à jour le script chargé, y compris son nom ; **Nouveau** prépare un autre script. Un nom déjà utilisé par un autre script est refusé sans écraser son contenu. Les changements non enregistrés sont signalés avant de remplacer un script ou de quitter la page.
+Les scripts utilisateur sont enregistrés automatiquement sur le serveur après environ 800 ms sans modification du nom, du code ou du mode. Aucun clic sur **Enregistrer** n’est nécessaire ; ce bouton et Ctrl+S / Cmd+S permettent de sauvegarder immédiatement. Un nouveau script sans nom reçoit « Sans titre », puis « Sans titre (2) », etc. **Nouveau** prépare un nouveau brouillon ; il sera créé à sa première modification. Les exemples restent en lecture seule et ne sont pas sauvegardés automatiquement : **Cloner** crée une copie utilisateur.
+
+Le script actif est retrouvé au rechargement. Un brouillon local dans le navigateur conserve les dernières modifications si la page est rechargée avant la fin de l’enregistrement ou si le serveur est indisponible. Un identifiant stable évite de créer plusieurs scripts lors d’une reprise. Les sauvegardes d’un même éditeur sont sérialisées ; les modifications saisies pendant un enregistrement sont sauvegardées ensuite. La date `baseUpdatedAt` protège les modifications concurrentes : HTTP 409 signale un conflit au lieu d’écraser un autre onglet. Dans ce cas, le brouillon est conservé et peut être cloné ou remplacé en rechargeant le script.
+
+Le volet **Historique des versions du script** conserve le nom, le code, le mode et la date de chaque état enregistré, sans doublonner les sauvegardes identiques. Sélectionner une version affiche son code ; **Restaurer** remet cet état dans le script courant et conserve la restauration comme nouvelle version si elle modifie le contenu. **Effacer cet historique** supprime les versions du script actif ; **Tout effacer** supprime toutes les versions utilisateur. Ces effacements conservent les scripts courants et ne recréent pas d’historique au redémarrage. Supprimer un script supprime ses versions. La RAZ conserve les scripts et leurs versions. À la migration, les scripts utilisateur existants reçoivent une première version ; les exemples ne sont pas historisés.
+
+Charger, enregistrer, cloner ou restaurer un script ne l’exécute jamais. L’exécution reste explicite, avec confirmation pour le mode écriture. Cet historique de versions ne trace pas les exécutions de la console et reste distinct de l’historique des appels de l’agent.
 
 Le bouton **Cloner** enregistre une copie indépendante du script courant, avec son code (y compris les modifications non enregistrées) et son mode, puis la charge dans l’éditeur. Un nouveau nom est choisi automatiquement : « Nom — copie », « Nom — copie 2 », etc. Le script d’origine reste conservé. Un script sans nom est copié sous « Script — copie ». Le clonage n’exécute aucun code. Si vous modifiez le script pendant la création de la copie, ces nouvelles modifications restent dans l’éditeur et la copie est disponible dans la liste des scripts enregistrés.
 
-Le gestionnaire propose deux onglets : **Script** affiche uniquement les scripts utilisateur, **Exemple** les scripts préinstallés de type `exemple`. Changer d’onglet conserve le code courant. Charger un exemple permet de l’exécuter en gardant son nom et son code en lecture seule ; **Cloner** crée une copie modifiable de type `utilisateur` et ouvre l’onglet **Script**. Les scripts utilisateur peuvent être supprimés après confirmation. Les exemples ne peuvent être ni écrasés ni supprimés, y compris par l’API (`DELETE /api/scripts/:id` renvoie HTTP 403 pour un exemple).
+Le gestionnaire propose deux onglets : **Script** affiche uniquement les scripts utilisateur, **Exemple** les scripts préinstallés de type `exemple`. Changer d’onglet conserve le code courant. Charger un exemple permet de l’exécuter en gardant son nom et son code en lecture seule ; **Cloner** crée une copie modifiable de type `utilisateur` et ouvre l’onglet **Script**. Les scripts utilisateur peuvent être supprimés avec leurs versions après confirmation. Les exemples ne peuvent être ni écrasés ni supprimés, y compris par l’API (`DELETE /api/scripts/:id` renvoie HTTP 403 pour un exemple).
 
 L’onglet **Exemple** contient 25 scripts couvrant tous les types d’expression : booléens, `composition`, `phrase`, `subject`, `eq`, `not`, `and`, `or`, `implies`, `contient`, `all`, `exists` et `switchCase`. Chaque script est autonome, sans définition de fonction ni préparation préalable : il crée ses données privées, affiche son résultat puis supprime toutes ses références dans `finally`. Les exemples avec données temporaires utilisent le mode écriture ; les booléens seuls restent en lecture. Deux exécutions donnent les mêmes résultats sans laisser de faits, de compléments, de références ou de valeurs orphelines. Les données préexistantes, même homonymes, sont préservées.
 

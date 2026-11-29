@@ -9,6 +9,7 @@ const { ScriptStore } = require('../dist/scripts');
 const { exampleScripts } = require('../dist/example-scripts');
 const ts = require('typescript');
 const { Runtime, Ref, phrase } = require('../dist/runtime');
+const { resetDatabase } = require('../dist/database');
 
 async function startServer(path) {
     const child = spawn(process.execPath, ['dist/server.js'], {
@@ -40,6 +41,116 @@ async function startServer(path) {
         }) };
     } catch (error) { await stop(); throw error; }
 }
+
+test('Scripts : versions atomiques, conflits, restauration, effacement durable et RAZ', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'semantic-script-history-')), path = join(dir, 'memory.sqlite');
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    let store = new ScriptStore(path);
+    const runtime = new Runtime(path); runtime.close();
+    const raw = new DatabaseSync(path);
+    try {
+        const first = store.create({ name: 'Mon script', code: 'print(1);', mode: 'read' });
+        const version = store.history(first.id, 50, 0).versions[0];
+        assert.equal(store.history(first.id, 50, 0).versions.length, 1);
+        assert.deepEqual({ ...store.update(first.id, first, first.updatedAt) }, first);
+        assert.equal(store.history(first.id, 50, 0).versions.length, 1);
+        const second = store.update(first.id, { name: 'Renommé', code: 'print(2);', mode: 'write' }, first.updatedAt);
+        assert.ok(second.updatedAt > first.updatedAt);
+        assert.throws(() => store.update(first.id, { ...first, code: 'écrasement' }, first.updatedAt), /modifié ailleurs/);
+        assert.deepEqual({ ...store.get(first.id) }, second);
+        raw.exec("CREATE TRIGGER reject_history BEFORE INSERT ON script_history BEGIN SELECT RAISE(ABORT,'historique refusé'); END;");
+        assert.throws(() => store.update(first.id, { ...second, code: 'annulé' }, second.updatedAt), /historique refusé/);
+        assert.throws(() => store.create({ name: 'Annulé', code: '', mode: 'read' }), /historique refusé/);
+        assert.equal(store.list().some(script => script.name === 'Annulé'), false);
+        assert.deepEqual({ ...store.get(first.id) }, second);
+        assert.equal(store.history(first.id, 50, 0).versions.length, 2);
+        raw.exec('DROP TRIGGER reject_history');
+        const restored = store.restore(first.id, version.id, second.updatedAt);
+        assert.equal(restored.code, first.code); assert.equal(restored.mode, first.mode); assert.equal(restored.name, first.name);
+        assert.equal(store.history(first.id, 50, 0).versions.length, 3);
+        assert.deepEqual(store.history(first.id, 1, 1).versions.map(row => row.name), ['Renommé']);
+        const beforeReset = store.history(first.id, 50, 0);
+        resetDatabase(path);
+        assert.deepEqual(store.history(first.id, 50, 0), beforeReset);
+        assert.deepEqual({ ...store.get(first.id) }, restored);
+        const lastVersion = store.history(first.id, 50, 0).versions[0].id;
+        assert.equal(store.clearHistory(first.id), 3);
+        assert.deepEqual({ ...store.get(first.id) }, restored);
+        store.close(); store = new ScriptStore(path);
+        assert.deepEqual(store.history(first.id, 50, 0).versions, []);
+        store.update(first.id, { ...restored, code: 'print(3);' }, restored.updatedAt);
+        assert.ok(store.history(first.id, 50, 0).versions[0].id > lastVersion);
+        store.delete(first.id);
+        assert.equal(raw.prepare('SELECT count(*) AS n FROM script_history').get().n, 0);
+        assert.throws(() => store.history(first.id, 50, 0), /introuvable/);
+    } finally { raw.close(); store.close(); }
+});
+
+test('Scripts : migration initialise une seule version des scripts utilisateur existants', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'semantic-history-migration-')), path = join(dir, 'memory.sqlite');
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const raw = new DatabaseSync(path);
+    raw.exec(`CREATE TABLE saved_scripts(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,code TEXT NOT NULL,mode TEXT NOT NULL,updated_at TEXT NOT NULL);
+        INSERT INTO saved_scripts VALUES ('ancien','Ancien script','print(42);','read','2026-01-01T00:00:00.000Z');`);
+    let store = new ScriptStore(path);
+    try {
+        const before = store.get('ancien'), history = store.history('ancien', 50, 0);
+        assert.equal(history.versions.length, 1);
+        assert.equal(store.version('ancien', history.versions[0].id).code, 'print(42);');
+        assert.equal(raw.prepare('SELECT count(*) AS n FROM script_history').get().n, 1);
+        store.close(); store = new ScriptStore(path);
+        assert.deepEqual(store.history('ancien', 50, 0), history);
+        store.clearHistory(); store.close(); store = new ScriptStore(path);
+        assert.deepEqual(store.history('ancien', 50, 0).versions, []);
+        assert.deepEqual(store.get('ancien'), before);
+    } finally { raw.close(); store.close(); }
+});
+
+test('API scripts : autosauvegarde idempotente, historique paginé, restauration et suppressions sans exécution', async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'semantic-autosave-api-')), path = join(dir, 'memory.sqlite');
+    let server = await startServer(path);
+    t.after(async () => { await server.stop(); rmSync(dir, { recursive: true, force: true }); });
+    const save = input => server.request('POST', '/api/scripts/autosave', input);
+    const initial = { id: 'draft-stable', name: '', code: 'const ref=new Ref();addMemoryComposition(ref,"personne");', mode: 'write', createIfMissing: true };
+    const response = await save(initial); assert.equal(response.status, 200);
+    const first = await response.json(); assert.equal(first.name, 'Sans titre');
+    assert.deepEqual(await (await save(initial)).json(), first);
+    const second = await (await save({ ...initial, code: 'print(2);', baseUpdatedAt: first.updatedAt })).json();
+    assert.equal(second.code, 'print(2);');
+    assert.equal((await save({ ...initial, code: 'écrasement', baseUpdatedAt: first.updatedAt })).status, 409);
+    assert.equal((await server.request('PUT', '/api/scripts/' + first.id, { ...first, code: 'écrasement', baseUpdatedAt: first.updatedAt })).status, 409);
+    const other = await (await save({ ...initial, id: 'autre' })).json(); assert.equal(other.name, 'Sans titre (2)');
+    const history = await (await server.request('GET', '/api/scripts/' + first.id + '/history?limit=1')).json();
+    assert.equal(history.versions.length, 1); assert.equal(history.hasMore, true);
+    assert.equal(Object.hasOwn(history.versions[0], 'code'), false);
+    const older = await (await server.request('GET', '/api/scripts/' + first.id + '/history?limit=1&offset=1')).json();
+    const versionId = older.versions[0].id;
+    const version = await (await server.request('GET', `/api/scripts/${first.id}/history/${versionId}`)).json();
+    assert.equal(version.code, initial.code);
+    assert.equal((await server.request('GET', `/api/scripts/${other.id}/history/${versionId}`)).status, 404);
+    assert.equal((await server.request('POST', `/api/scripts/${first.id}/history/${versionId}/restore`, { baseUpdatedAt: first.updatedAt })).status, 409);
+    const restoredResponse = await server.request('POST', `/api/scripts/${first.id}/history/${versionId}/restore`, { baseUpdatedAt: second.updatedAt });
+    assert.equal(restoredResponse.status, 200);
+    const restored = await restoredResponse.json(); assert.equal(restored.code, initial.code);
+    const raw = new DatabaseSync(path, { readOnly: true });
+    try { assert.equal(raw.prepare('SELECT count(*) AS n FROM refs').get().n, 0); assert.equal(raw.prepare('SELECT count(*) AS n FROM agent_calls').get().n, 0); }
+    finally { raw.close(); }
+    assert.equal((await server.request('DELETE', `/api/scripts/${first.id}/history`)).status, 200);
+    assert.deepEqual(await (await server.request('GET', '/api/scripts/' + first.id)).json(), restored);
+    assert.equal((await server.request('GET', `/api/scripts/${first.id}/history/${versionId}`)).status, 404);
+    assert.equal((await server.request('DELETE', '/api/scripts/history')).status, 200);
+    await server.stop(); server = await startServer(path);
+    assert.deepEqual((await (await server.request('GET', `/api/scripts/${other.id}/history`)).json()).versions, []);
+    assert.deepEqual(await (await server.request('GET', '/api/scripts/' + other.id)).json(), other);
+    assert.equal((await server.request('GET', `/api/scripts/${first.id}/history?limit=101`)).status, 400);
+    assert.equal((await server.request('GET', `/api/scripts/${first.id}/history?offset=-1`)).status, 400);
+    assert.equal((await server.request('GET', `/api/scripts/${first.id}/history/abc`)).status, 400);
+    assert.equal((await save({ ...initial, id: '' })).status, 400);
+    assert.equal((await save({ ...initial, id: 'absent', createIfMissing: false })).status, 404);
+    assert.equal((await server.request('GET', '/api/scripts/' + exampleScripts[0].id + '/history')).status, 403);
+    assert.equal((await save({ ...initial, id: exampleScripts[0].id })).status, 409);
+    assert.equal((await server.request('DELETE', '/api/scripts/' + exampleScripts[0].id + '/history')).status, 403);
+});
 
 test('Scripts : enregistrement, renommage, rechargement après redémarrage et exécution', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'semantic-scripts-'));

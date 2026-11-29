@@ -85,3 +85,12 @@ button.danger{background:#472c30;color:#ffc7c7;border:1px solid #92515d}
     #consolePanel>.output{max-height:80vh;max-height:80dvh}
     .console-app>footer{padding:8px 12px}
 }
+
+.script-history{flex-shrink:0;border:1px solid var(--border);border-radius:7px;margin:0 0 8px;padding:8px 10px}
+.script-history summary{cursor:pointer;color:var(--muted);font-size:13px}
+.script-history-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:end;margin-top:10px}
+.script-history-controls label{display:flex;flex-direction:column;gap:4px;flex:1;min-width:180px;font-size:13px;color:var(--muted)}
+.script-history-controls select{width:100%;min-width:0;padding:7px}
+.script-history-controls button{padding:8px}
+#scriptHistoryPreview{background:#0e151f;border:1px solid var(--border);padding:10px;max-height:24vh;overflow:auto;white-space:pre}
+.script-history .database-pagination{margin-top:8px}

@@ -54,11 +54,17 @@ async function browserPage(t, chrome, url, directory) {
     const loaded = new Promise(resolve => { onLoad = resolve; });
     await command('Page.navigate', { url });
     await loaded;
-    return async expression => {
+    const evaluate = async expression => {
         const response = await command('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
         assert.equal(response.exceptionDetails, undefined, JSON.stringify(response.exceptionDetails));
         return response.result.value;
     };
+    evaluate.command = command;
+    evaluate.reload = async () => {
+        const loaded = new Promise(resolve => { onLoad = resolve; });
+        await command('Page.reload'); await loaded;
+    };
+    return evaluate;
 }
 
 test('Types Monaco : symboles globaux, inférence des requêtes et erreurs de type', () => {
@@ -350,18 +356,79 @@ test('Monaco, sa librairie et les API sont accessibles sans authentification', a
         assert.deepEqual(states.browsing, { hiddenUsers: true, hiddenExamples: false, name: 'Brouillon conservé', deleteButton: false });
         assert.deepEqual(states.example, { readOnly: true, saveDisabled: true });
         assert.ok(states.cloned.copyId);
-        assert.equal(states.cloned.userCount, 2);
+        assert.equal(states.cloned.userCount, 3);
         assert.equal(states.cloned.name, states.exampleName + ' — copie');
         assert.equal(states.cloned.saveDisabled, false);
         assert.equal(states.cloned.examplesHidden, true);
-        assert.deepEqual(states.finalUsers, states.initial.users);
+        assert.deepEqual(states.finalUsers, ['Brouillon conservé', ...states.initial.users]);
         assert.deepEqual(states.finalExamples, states.initial.examples);
         const list = await (await fetch(new URL('api/scripts', url))).json();
         assert.ok(!list.some(script => script.id === states.cloned.copyId));
         assert.ok(list.some(script => script.id === userScript.id));
         assert.equal(list.filter(script => script.type === 'exemple').length, exampleScripts.length);
     });
-    await t.test('L’onglet Base SQLite charge les neuf tables et leurs résultats dans le navigateur', {
+    await t.test('Scripts : autosauvegarde, saisie pendant un enregistrement, versions, restauration et reprise du brouillon', {
+        skip: chrome ? false : 'Chrome/Chromium absent ; définir CHROME_BIN pour le test navigateur.'
+    }, async () => {
+        const evaluate = await browserPage(t, chrome, url, join(dir, 'browser-autosave'));
+        const wait = condition => evaluate(`(async()=>{for(let i=0;i<120;i++){if(await (${condition})())return;await new Promise(resolve=>setTimeout(resolve,50));}throw Error('Attente dépassée : '+JSON.stringify({status:document.getElementById('scriptStatus').textContent,editor:document.getElementById('editorStatus').textContent,name:document.getElementById('scriptName').value}));})()`);
+        const editCode = async text => {
+            await evaluate(`document.querySelector('#code .native-edit-context, #code textarea.inputarea').focus()`);
+            await evaluate.command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 });
+            await evaluate.command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 });
+            await evaluate.command('Input.insertText', { text });
+        };
+        await wait(`()=>document.querySelector('#code .native-edit-context, #code textarea.inputarea')&&!document.getElementById('newScript').disabled`);
+        await evaluate(`window.confirm=()=>true;document.getElementById('scriptName').value='Autosauvegarde navigateur';document.getElementById('scriptName').dispatchEvent(new Event('input'));`);
+        await editCode('print(1);');
+        await wait(`()=>document.getElementById('scriptStatus').textContent.includes('enregistré sur le serveur')&&!document.getElementById('saveScript').disabled`);
+        const id = await evaluate(`document.getElementById('savedScripts').value`);
+        const read = async (path = '') => (await fetch(new URL('api/scripts/' + id + path, url))).json();
+        assert.equal((await read()).code, 'print(1);');
+        const firstVersion = (await read('/history')).versions[0].id;
+        await evaluate(`window.savedFetch=window.fetch;window.delaySave=true;window.fetch=async(...args)=>{
+            const response=await window.savedFetch(...args);
+            if(String(args[0]).includes('/api/scripts/autosave')&&window.delaySave){window.delaySave=false;window.savingStarted=true;await new Promise(resolve=>setTimeout(resolve,500));}
+            return response;
+        };`);
+        await editCode('print(2);');
+        await wait(`()=>window.savingStarted===true`);
+        await editCode('print(3);');
+        await wait(`async()=>{const s=await(await fetch('/api/scripts/${id}')).json();return s.code==='print(3);'&&!document.getElementById('saveScript').disabled;}`);
+        assert.equal((await read()).code, 'print(3);');
+        await evaluate(`document.getElementById('scriptHistoryPanel').open=true`);
+        await wait(`()=>document.getElementById('scriptHistoryVersions').options.length>2&&!document.getElementById('scriptHistoryVersions').disabled`);
+        await evaluate(`const select=document.getElementById('scriptHistoryVersions');select.value='${firstVersion}';select.dispatchEvent(new Event('change'));`);
+        await wait(`()=>document.getElementById('scriptHistoryPreview').textContent==='print(1);'&&!document.getElementById('scriptHistoryRestore').disabled`);
+        await evaluate(`document.getElementById('scriptHistoryRestore').click()`);
+        await wait(`()=>document.getElementById('scriptStatus').textContent.includes('Version restaurée')`);
+        assert.equal((await read()).code, 'print(1);');
+        await wait(`()=>!document.getElementById('scriptHistoryClear').disabled`);
+        await evaluate(`document.getElementById('scriptHistoryClear').click()`);
+        await wait(`()=>document.getElementById('scriptHistoryStatus').textContent.includes('effacée')`);
+        assert.deepEqual((await read('/history')).versions, []);
+        assert.equal((await read()).code, 'print(1);');
+        await editCode('print(4);');
+        await evaluate.reload();
+        await evaluate(`window.confirm=()=>true`);
+        await wait(`async()=>document.getElementById('savedScripts').value==='${id}'&&(await(await fetch('/api/scripts/${id}')).json()).code==='print(4);'&&!document.getElementById('saveScript').disabled`);
+        assert.equal((await read()).code, 'print(4);');
+        await fetch(new URL('api/scripts/' + id, url), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Autosauvegarde navigateur', code: 'print("autre onglet");', mode: 'read' }) });
+        await editCode('print(5);');
+        await wait(`()=>document.getElementById('scriptStatus').textContent.includes('modifié ailleurs')`);
+        assert.equal((await read()).code, 'print("autre onglet");');
+        await evaluate(`document.getElementById('cloneScript').click()`);
+        await wait(`()=>document.getElementById('savedScripts').value!=='${id}'&&!document.getElementById('cloneScript').disabled`);
+        const copyId = await evaluate(`document.getElementById('savedScripts').value`);
+        assert.equal((await (await fetch(new URL('api/scripts/' + copyId, url))).json()).code, 'print(5);');
+        await evaluate(`document.getElementById('scriptHistoryPanel').open=true`);
+        await wait(`()=>!document.getElementById('scriptHistoryClearAll').disabled`);
+        await evaluate(`document.getElementById('scriptHistoryClearAll').click()`);
+        await wait(`()=>document.getElementById('scriptHistoryStatus').textContent.includes('effacée')`);
+        assert.deepEqual((await read('/history')).versions, []);
+        assert.equal(await evaluate(`document.getElementById('results').textContent`), '');
+    });
+    await t.test('L’onglet Base SQLite charge les dix tables et leurs résultats dans le navigateur', {
         skip: chrome ? false : 'Chrome/Chromium absent ; définir CHROME_BIN pour le test navigateur.'
     }, async () => {
         const { stdout: html } = await promisify(execFile)(chrome, [
@@ -369,8 +436,8 @@ test('Monaco, sa librairie et les API sont accessibles sans authentification', a
             '--user-data-dir=' + join(dir, 'browser-database'), '--dump-dom', '--timeout=10000',
             '--virtual-time-budget=3000', new URL('/#database', url).href
         ], { timeout: 15000, maxBuffer: 3 * 1024 * 1024 });
-        assert.equal((html.match(/class="database-table"/g) ?? []).length, 9);
-        assert.match(html, /9 table\(s\) · compteurs actualisés/);
+        assert.equal((html.match(/class="database-table"/g) ?? []).length, 10);
+        assert.match(html, /10 table\(s\) · compteurs actualisés/);
         assert.match(html, /ligne\(s\) affichée\(s\)/);
         assert.match(html, /Colonnes de Complement/);
         assert.doesNotMatch(html, /Requête en cours…|Chargement des tables…/);
