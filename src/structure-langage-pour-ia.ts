@@ -81,9 +81,9 @@ export type Complements<T extends Variables = {}> = Complement<T>[];
 
 // Phrase
 
-/** Représentation unique d’une phrase, également utilisable comme expression. */
+/** Phrase : verbe seul ou liste ordonnée de verbes, avec un qualificatif final facultatif. */
 export type Phrase<T extends Variables = {}> = [
-    "phrase", Element<T> | undefined, Verbe | [Verbe, Qualificatif], ...Complement<T>[]
+    "phrase", Element<T> | undefined, Verbe | [...Verbe[], Qualificatif] | Verbe[], ...Complement<T>[]
 ];
 
 // Composition

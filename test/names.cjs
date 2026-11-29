@@ -38,14 +38,11 @@ test('Noms SQL : compositions simples et composées distinctes, qualificatifs de
         assert.deepEqual(sql.prepare('SELECT name,name_is_list FROM compositions ORDER BY id').all().map(row => ({ ...row })), compoundNames.map(name => ({
             name: typeof name === 'string' ? name : JSON.stringify(name), name_is_list: Array.isArray(name) ? 1 : 0
         })));
-        for (const table of ['phrases']) {
-            assert.deepEqual(sql.prepare(`SELECT name,qualifier FROM ${table} ORDER BY id`).all().map(row => ({ ...row })), names.map(name => ({
-                name: typeof name === 'string' ? name : name[0], qualifier: typeof name === 'string' ? null : name[1]
-            })));
-            assert.equal(sql.prepare(`SELECT count(*) AS n FROM ${table} WHERE name='être'`).get().n, names.length);
-            assert.equal(sql.prepare(`SELECT count(*) AS n FROM ${table} WHERE name='être' AND qualifier IS NULL`).get().n, 1);
-            assert.equal(sql.prepare(`SELECT count(*) AS n FROM ${table} WHERE name='être' AND qualifier=''`).get().n, 1);
-        }
+        assert.deepEqual(sql.prepare('SELECT name,name_is_list FROM phrases ORDER BY id').all().map(row => ({ ...row })), names.map(name => ({
+            name: typeof name === 'string' ? name : JSON.stringify(name), name_is_list: Array.isArray(name) ? 1 : 0
+        })));
+        assert.equal(sql.prepare("SELECT count(*) AS n FROM phrases WHERE name='être' AND name_is_list=0").get().n, 1);
+        assert.equal(sql.prepare('SELECT count(*) AS n FROM phrases WHERE name=? AND name_is_list=1').get('["être",""]').n, 1);
         runtime.close(); runtime = new Runtime(path);
         checkNames(runtime, refs);
         const belief = phrase(refs[0], ['dormir', 'profondément']);
@@ -131,10 +128,11 @@ test('Migration des noms JSON : faits, identités, qualificatifs et index conser
             assert.deepEqual(sql.prepare(`SELECT id,value FROM ${table} ORDER BY id`).all(), before[table]);
         }
         assert.equal(sql.prepare("SELECT count(*) AS n FROM compositions WHERE name='être' AND name_is_list=0").get().n, 1);
-        assert.equal(sql.prepare("SELECT qualifier FROM phrases WHERE qualifier=?").get('"Personne"').qualifier, '"Personne"');
+        assert.equal(sql.prepare('SELECT name FROM phrases WHERE name=? AND name_is_list=1').get(JSON.stringify(['être', '"Personne"'])).name, JSON.stringify(['être', '"Personne"']));
         assert.equal(sql.prepare("SELECT count(*) AS n FROM pragma_table_info('compositions') WHERE name='qualifier'").get().n, 0);
+        assert.equal(sql.prepare("SELECT count(*) AS n FROM pragma_table_info('phrases') WHERE name='qualifier'").get().n, 0);
         assert.deepEqual(sql.prepare("PRAGMA index_info('comp_lookup')").all().map(row => row.name), ['name', 'name_is_list', 'ref', 'of_value']);
-        assert.deepEqual(sql.prepare("PRAGMA index_info('phrase_lookup')").all().map(row => row.name), ['name', 'subject', 'complements', 'qualifier']);
+        assert.deepEqual(sql.prepare("PRAGMA index_info('phrase_lookup')").all().map(row => row.name), ['name', 'name_is_list', 'subject', 'complements']);
         assert.equal(sql.prepare('SELECT count(*) AS n FROM primitive_values').get().n, 0);
         runtime.close(); runtime = new Runtime(path);
         checkNames(runtime, refs, names);

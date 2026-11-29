@@ -81,8 +81,9 @@ function checkName(kind: 'verbe' | 'nom', value: unknown, known: WordLookup): vo
         return;
     }
     if (Array.isArray(value)) {
-        if (value.length !== 2 || typeof value[1] !== 'string') throw new Error('Nom qualifié invalide');
-        checkWord(kind, value[0], known);
+        if (value.some(word => typeof word !== 'string')) throw new Error('Liste verbale invalide : seuls les verbes et un qualificatif final textuel sont autorisés.');
+        // Le dernier mot peut être un verbe ou un qualificatif libre. Le type Verbe[] autorise [].
+        for (const word of value.slice(0, -1)) checkWord('verbe', word, known);
     } else checkWord(kind, value, known);
 }
 

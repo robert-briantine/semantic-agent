@@ -65,9 +65,9 @@ export type ComplementElement<T extends Variables = {}> =
 export type Complement<T extends Variables = {}> = [Preposition, ComplementElement<T>] | ComplementElement<T>;
 export type Complements<T extends Variables = {}> = Complement<T>[];
 
-/** Représentation unique d’une phrase, également utilisable comme expression. */
+/** Phrase : verbe seul ou liste ordonnée de verbes, avec un qualificatif final facultatif. */
 export type Phrase<T extends Variables = {}> = [
-    "phrase", Element<T> | undefined, Verbe | [Verbe, Qualificatif], ...Complement<T>[]
+    "phrase", Element<T> | undefined, Verbe | [...Verbe[], Qualificatif] | Verbe[], ...Complement<T>[]
 ];
 
 /** Composition : nom commun, liste de noms communs ou adjectif seul pour une propriété. */

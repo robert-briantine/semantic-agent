@@ -87,7 +87,7 @@ test('SQLite : faits et scripts, pagination, jointures et valeurs JSON', async t
     const rows = await query(`WITH noms AS (SELECT of_value, json_extract(ref, '$') AS nom FROM compositions WHERE name='Nom')
         SELECT noms.nom, json_extract(c.ref, '$') AS age FROM noms JOIN compositions c ON c.of_value=noms.of_value WHERE c.name='Age';`);
     assert.deepEqual(rows.rows, [{ nom: 'Alice', age: 32 }]);
-    assert.deepEqual((await query("SELECT name,qualifier FROM phrases WHERE name='dormir'")).rows, [{ name: 'dormir', qualifier: null }]);
+    assert.deepEqual((await query("SELECT name,name_is_list FROM phrases WHERE name='dormir'")).rows, [{ name: 'dormir', name_is_list: 0 }]);
     const scripts = await query("SELECT name,mode FROM saved_scripts WHERE type='utilisateur'");
     assert.deepEqual(scripts.rows, [{ name: 'Alice', mode: 'write' }]);
     const metadata = await (await request('/api/database/tables')).json();
@@ -159,6 +159,33 @@ test('API console : listes de noms communs, propriété séparée et refus des m
     assert.equal(invalidCondition.status, 400);
     assert.match((await invalidCondition.json()).error, /ExpressionBoolean attendue/);
     assert.deepEqual((await query('SELECT id,name,name_is_list FROM compositions ORDER BY id')).rows, rows);
+});
+
+test('API : listes verbales complètes, qualificatif final et contrôle des verbes avec rollback', async t => {
+    const { request, query } = await startServer(t);
+    const response = await request('/api/execute', { mode: 'write', code: `
+        const ref=new Ref();
+        addMemoryPhrase(ref,["a","été","vérifié"]);
+        addMemoryPhrase(ref,["a","été","vérifié","soigneusement"]);
+        print(query(select({},phrase(ref,["a","été","vérifié"]))));
+        print(query(select({},["phrase",ref,["a","été","vérifié","soigneusement"]])));
+        print(query(select({},phrase(ref,["été","a","vérifié"]))));
+        print(query(select({p:"Phrase"},eq(subject(variable("p")),ref))));
+    ` });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.deepEqual(result.output.slice(0, 3), [[[{}]], [[{}]], [[]]]);
+    assert.deepEqual(result.output[3][0].map(row => row.p[2]), [['a', 'été', 'vérifié'], ['a', 'été', 'vérifié', 'soigneusement']]);
+    const rows = (await query('SELECT * FROM phrases ORDER BY id')).rows;
+    assert.deepEqual(rows.map(row => [row.name, row.name_is_list]), [
+        ['["a","été","vérifié"]', 1], ['["a","été","vérifié","soigneusement"]', 1]
+    ]);
+    for (const name of [['a', 'verbeinconnuzyx', 'rapidement'], ['a', 42]]) {
+        const refused = await request('/api/execute', { mode: 'write', code: `const ref=new Ref();addMemoryPhrase(ref,"dort");addMemoryPhrase(ref,${JSON.stringify(name)});` });
+        assert.equal(refused.status, 400);
+        assert.match((await refused.json()).error, /Verbe ou forme conjuguée inconnue|Liste verbale invalide/);
+    }
+    assert.deepEqual((await query('SELECT * FROM phrases ORDER BY id')).rows, rows);
 });
 
 test('SQLite : une requête lente est interrompue et le serveur reste disponible', async t => {

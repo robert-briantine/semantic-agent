@@ -34,6 +34,15 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             const typedParent: Ref = query(typed)[0].parent;
             const contained: Composition = query(select({ c: "Composition" }, contient(variable("c"), "voiture")))[0].c;
             const projection: Subject = subject(phrase(new Ref(), "dort"));
+            const multiVerb: Phrase = phrase(new Ref(), ["a", "été", "vérifié"]);
+            const qualifiedVerbs: Phrase = phrase(new Ref(), ["a", "été", "vérifié", "soigneusement"]);
+            const singleVerbList: Phrase = ["phrase", undefined, ["dort"]];
+            const emptyVerbList: Phrase = ["phrase", undefined, []];
+            const qualifierOnly: Phrase = ["phrase", undefined, ["rapidement"]];
+            // @ts-expect-error Les prédicats de phrase restent des chaînes.
+            phrase(new Ref(), ["a", 42]);
+            // @ts-expect-error Un qualificatif doit également être textuel.
+            const invalidPhraseName: Phrase = ["phrase", undefined, ["dort", false]];
             const rawProjection: Expression = ["subject", ["composition", new Ref(), ["voiture", "course"]]];
             const valueExpression: ExpressionValue = projection;
             const booleanExpression: ExpressionBoolean = eq(valueExpression, new Ref());
@@ -118,7 +127,7 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             // @ts-expect-error Query avec une expression précise conserve la vérification.
             const invalid: Query<{}, typeof captured> = ["select", {}, captured];
         `;
-        const imports = 'Ref, Query, Expression, ExpressionBoolean, ExpressionValue, Subject, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, subject, variable, eq, and, or, not, implies, switchCase, quantification';
+        const imports = 'Ref, Query, Expression, ExpressionBoolean, ExpressionValue, Subject, Phrase, Composition, Complements, Complement, Variable, all, exists, select, query, phrase, composition, contient, subject, variable, eq, and, or, not, implies, switchCase, quantification';
         const variants = [
             ['monaco', 'export {};'],
             ['sqlite', `import { ${imports} } from ${JSON.stringify(resolve('src/structure-langage-runtime'))};`],

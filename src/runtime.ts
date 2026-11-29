@@ -21,8 +21,8 @@ function encode(x: unknown): Enc {
     throw new Error('Valeur non sérialisable');
 }
 const pack = (x:unknown) => JSON.stringify(encode(x));
-function nameParts(name: string | [string, string]): [string, string | null] {
-    return typeof name === 'string' ? [name, null] : name;
+function phraseNameParts(name: Phrase[2]): [string, number] {
+    return Array.isArray(name) ? [JSON.stringify(name), 1] : [name, 0];
 }
 function compositionNameParts(name: Composition[2]): [string, number] {
     return Array.isArray(name) ? [JSON.stringify(name), 1] : [name, 0];
@@ -30,8 +30,8 @@ function compositionNameParts(name: Composition[2]): [string, number] {
 const nameIndexes = `
     CREATE INDEX IF NOT EXISTS comp_lookup ON compositions(name,name_is_list,ref,of_value);
     CREATE INDEX IF NOT EXISTS comp_reverse ON compositions(name,name_is_list,of_value,ref);
-    CREATE INDEX IF NOT EXISTS phrase_lookup ON phrases(name,subject,complements,qualifier);
-    CREATE INDEX IF NOT EXISTS phrase_reverse ON phrases(name,complements,subject,qualifier);`;
+    CREATE INDEX IF NOT EXISTS phrase_lookup ON phrases(name,name_is_list,subject,complements);
+    CREATE INDEX IF NOT EXISTS phrase_reverse ON phrases(name,name_is_list,complements,subject);`;
 function decode(x:any):any {
     if (Array.isArray(x)) {
         const isFact=['composition','phrase','est','fait'].includes(x[0])&&x.length>=3;
@@ -108,9 +108,9 @@ class Compiler {
     params:Record<string,string|null> = {}; serial=0;
     rawParam(value:string|null):string {const key='p'+Object.keys(this.params).length; this.params[key]=value;return ':'+key;}
     param(x:unknown):string {return this.rawParam(pack(x));}
-    predicate(alias:string,name:string|[string,string]):string {
-        const [text,qualifier]=nameParts(name);
-        return `${alias}.name=${this.rawParam(text)} AND ${alias}.qualifier IS ${this.rawParam(qualifier)}`;
+    predicate(alias:string,name:Phrase[2]):string {
+        const [text,isList]=phraseNameParts(name);
+        return `${alias}.name=${this.rawParam(text)} AND ${alias}.name_is_list=${isList}`;
     }
     compositionPredicate(name:Composition[2]):string {
         const [text,isList]=compositionNameParts(name);
@@ -216,7 +216,8 @@ export class Runtime {
             name_is_list INTEGER NOT NULL DEFAULT 0 CHECK(name_is_list IN (0,1)),
             owner_type TEXT CHECK(owner_type IN ('composition','phrase')),owner_id INTEGER,
             CHECK((owner_type IS NULL) = (owner_id IS NULL)));
-        CREATE TABLE IF NOT EXISTS phrases(id INTEGER PRIMARY KEY, subject TEXT NOT NULL,name TEXT NOT NULL,complements TEXT NOT NULL,value TEXT NOT NULL,qualifier TEXT,
+        CREATE TABLE IF NOT EXISTS phrases(id INTEGER PRIMARY KEY, subject TEXT NOT NULL,name TEXT NOT NULL,complements TEXT NOT NULL,value TEXT NOT NULL,
+            name_is_list INTEGER NOT NULL DEFAULT 0 CHECK(name_is_list IN (0,1)),
             owner_type TEXT CHECK(owner_type IN ('composition','phrase')),owner_id INTEGER,
             CHECK((owner_type IS NULL) = (owner_id IS NULL)));`);
         try {this.wordKnown=initializeVocabulary(this.db);} catch(error) {this.db.close();throw error;}
@@ -225,7 +226,7 @@ export class Runtime {
     }
     private initializeFacts():void {
         const legacyCompositionNames=!this.db.prepare("SELECT 1 FROM pragma_table_info('compositions') WHERE name='name_is_list'").get();
-        const legacyPhraseNames=!this.db.prepare("SELECT 1 FROM pragma_table_info('phrases') WHERE name='qualifier'").get();
+        const legacyPhraseNames=!this.db.prepare("SELECT 1 FROM pragma_table_info('phrases') WHERE name='name_is_list'").get();
         if(legacyCompositionNames||legacyPhraseNames) this.atomic(()=>{
             this.db.exec('DROP INDEX IF EXISTS comp_lookup; DROP INDEX IF EXISTS comp_reverse; DROP INDEX IF EXISTS phrase_lookup; DROP INDEX IF EXISTS phrase_reverse;');
             if(legacyCompositionNames) {
@@ -238,12 +239,13 @@ export class Runtime {
                 if(this.db.prepare("SELECT 1 FROM pragma_table_info('compositions') WHERE name='qualifier'").get())this.db.exec('ALTER TABLE compositions DROP COLUMN qualifier;');
             }
             if(legacyPhraseNames) {
-                const path = '$."$phrase"[1]';
-                this.db.exec('ALTER TABLE phrases ADD COLUMN qualifier TEXT');
-                this.db.prepare(`UPDATE phrases SET
-                    name=CASE json_type(value,?) WHEN 'array' THEN json_extract(value,?) ELSE json_extract(value,?) END,
-                    qualifier=CASE json_type(value,?) WHEN 'array' THEN json_extract(value,?) ELSE NULL END`)
-                    .run(path,path+'[0]',path,path,path+'[1]');
+                this.db.exec('ALTER TABLE phrases ADD COLUMN name_is_list INTEGER NOT NULL DEFAULT 0 CHECK(name_is_list IN (0,1));');
+                const update=this.db.prepare('UPDATE phrases SET name=?,name_is_list=? WHERE id=?');
+                for(const row of this.db.prepare('SELECT id,value FROM phrases').all()) {
+                    const value=decode(JSON.parse(String(row.value))) as Phrase;
+                    update.run(...phraseNameParts(value[2]),row.id);
+                }
+                if(this.db.prepare("SELECT 1 FROM pragma_table_info('phrases') WHERE name='qualifier'").get())this.db.exec('ALTER TABLE phrases DROP COLUMN qualifier;');
             }
             this.db.exec(nameIndexes);
         });
@@ -351,9 +353,9 @@ export class Runtime {
         return id;
     }
     private insertPhrase(value:Phrase,ownerType:'composition'|'phrase'|null=null,ownerId:number|null=null):number {
-        const [text,qualifier]=nameParts(value[2]), complements=value.slice(3) as Complements;
-        const row=this.db.prepare('INSERT INTO phrases(subject,name,complements,value,qualifier,owner_type,owner_id) VALUES (?,?,?,?,?,?,?)')
-            .run(pack(value[1]),text,pack(complements),pack(value),qualifier,ownerType,ownerId);
+        const [text,isList]=phraseNameParts(value[2]), complements=value.slice(3) as Complements;
+        const row=this.db.prepare('INSERT INTO phrases(subject,name,complements,value,name_is_list,owner_type,owner_id) VALUES (?,?,?,?,?,?,?)')
+            .run(pack(value[1]),text,pack(complements),pack(value),isList,ownerType,ownerId);
         const id=Number(row.lastInsertRowid);
         this.storeRefs(value);this.storePrimitives(value);this.storeComplements(id,complements);this.storeArguments('phrase',id,value);
         return id;
