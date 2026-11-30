@@ -33,6 +33,19 @@ test('Types : portées locales et parentes vérifiées dans Monaco et les deux m
             const typed: Query<{ parent: "Ref" }, typeof captured> = ["select", { parent: "Ref" }, captured];
             const typedParent: Ref = query(typed)[0].parent;
             const contained: Composition = query(select({ c: "Composition" }, contient(variable("c"), "voiture")))[0].c;
+            const namePattern = composition(variable("r"), ["ensemble", variable("s")]);
+            const namedRows = query(select({ r: "Ref", s: "string", unused: "string" }, namePattern));
+            const namedRef: Ref = namedRows[0].r;
+            const nameComponent: string = namedRows[0].s;
+            const nameUnused: undefined = namedRows[0].unused;
+            const typedPattern: Composition<{ s: "string" }> = ["composition", new Ref(), ["ensemble", ["var", "s"]]];
+            select({}, exists({ s: "string" }, composition(new Ref(), ["ensemble", variable("s")])));
+            // @ts-expect-error La variable du nom composé doit être déclarée.
+            select({ r: "Ref" }, namePattern);
+            // @ts-expect-error Un composant variable de nom est de type string.
+            select({ r: "Ref", s: "number" }, namePattern);
+            // @ts-expect-error Une composition mémorisée ne contient pas de variables libres.
+            const storedName: Composition = typedPattern;
             const projection: Subject = subject(phrase(new Ref(), "dort"));
             const multiVerb: Phrase = phrase(new Ref(), ["a", "été", "vérifié"]);
             const qualifiedVerbs: Phrase = phrase(new Ref(), ["a", "été", "vérifié", "soigneusement"]);

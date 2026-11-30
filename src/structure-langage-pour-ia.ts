@@ -1,3 +1,4 @@
+import { compositionNameVariables, compositionNameWords, resolveCompositionName, usedCompositionNameVariables } from './composition-names';
 import { validateExpressionBoolean } from './validate-expressions';
 import { extractSubject, extractVerbe, extractComplements } from './subject';
 import { collectPhrases, collectCompositions, normalizeFactTuples } from './phrase-storage';
@@ -66,6 +67,11 @@ export type Variable<T extends Variables> = [
 
 // Éléments
 
+/** Variable réservée aux composants textuels d’un nom de composition. */
+export type StringVariable<T extends Variables> = Variable<{
+    [K in keyof T as T[K] extends "string" ? K : never]: T[K]
+}>;
+
 export type Element<T extends Variables = {}> =
     | Ref
     | Expression<T>
@@ -90,7 +96,7 @@ export type Phrase<T extends Variables = {}> = [
 
 /** Composition : nom commun, liste de noms communs ou adjectif seul pour une propriété. */
 export type Composition<T extends Variables = {}> = [
-    "composition", Element<T> | string | number, NomCommun | NomCommun[], Element<T>?
+    "composition", Element<T> | string | number, NomCommun | (NomCommun | StringVariable<T>)[], Element<T>?
 ];
 
 // Quantification
@@ -223,9 +229,9 @@ export function complements<const E extends Expression<any> | Variable<any>>(exp
     return value;
 }
 
-export function composition<const R extends Element<any> | string | number, const N extends Composition[2]>(ref: R, name: N): ["composition", R, N];
-export function composition<const R extends Element<any> | string | number, const N extends Composition[2], const O extends Element<any> | undefined>(ref: R, name: N, of: O): O extends undefined ? ["composition", R, N] : ["composition", R, N, O];
-export function composition(ref: Element<any> | string | number, name: Composition[2], of?: Element<any>): Composition<any> {
+export function composition<const R extends Element<any> | string | number, const N extends Composition<any>[2]>(ref: R, name: N): ["composition", R, N];
+export function composition<const R extends Element<any> | string | number, const N extends Composition<any>[2], const O extends Element<any> | undefined>(ref: R, name: N, of: O): O extends undefined ? ["composition", R, N] : ["composition", R, N, O];
+export function composition(ref: Element<any> | string | number, name: Composition<any>[2], of?: Element<any>): Composition<any> {
     const expression = normalizeFactTuples<Composition<any>>(of === undefined ? ["composition", ref, name] : ["composition", ref, name, of]);
     validateComplementUsage(expression);
     return expression;
@@ -408,6 +414,8 @@ export function clearMemory(): void {
 // ======================================================
 
 export type Query<T extends Variables, E extends ExpressionBoolean<NoInfer<T>> = ExpressionBoolean<NoInfer<T>>> = ["select", T, E & VariableScope<T, NoInfer<E>>];
+export type CompositionNameVariableKeys<N> =
+    N extends readonly (infer Word)[] ? Word extends readonly ["var", infer K extends string] ? K : never : never;
 export type UsedVariableKeys<E, Depth extends unknown[] = []> =
     Depth['length'] extends 32 ? string :
     0 extends (1 & E) ? string :
@@ -415,7 +423,8 @@ export type UsedVariableKeys<E, Depth extends unknown[] = []> =
     ExpressionValue<{}> extends E ? string :
     E extends readonly ["var", infer K extends string] ? K :
     E extends readonly ["all" | "exists", infer Local, infer Body] ? string extends keyof Local ? string : Exclude<UsedVariableKeys<Body, [...Depth, unknown]>, keyof Local> :
-    E extends readonly ["composition" | "phrase", infer Subject, unknown, ...infer Arguments] ? UsedVariableKeys<Subject | Arguments[number], [...Depth, unknown]> :
+    E extends readonly ["composition", infer Subject, infer Name, ...infer Arguments] ? CompositionNameVariableKeys<Name> | UsedVariableKeys<Subject | Arguments[number], [...Depth, unknown]> :
+    E extends readonly ["phrase", infer Subject, unknown, ...infer Arguments] ? UsedVariableKeys<Subject | Arguments[number], [...Depth, unknown]> :
     E extends readonly unknown[] ? UsedVariableKeys<E[number], [...Depth, unknown]> : never;
 /** Vérifie les variables libres une fois la portée complète connue (select/query).
  * Les quantificateurs retirent leurs variables locales via UsedVariableKeys.
@@ -507,8 +516,9 @@ export function validateVariables(
         return;
     }
 
-    // Les noms de prédicats ne sont pas des expressions ni des variables.
+    // Seuls les composants explicitement écrits comme variables sont parcourus dans un nom.
     if ((value[0] === "composition" || value[0] === "phrase") && value.length >= 3) {
+        if (value[0] === "composition") for (const variable of compositionNameVariables(value[2])) validateVariables(variable, scope);
         validateVariables(value[1], scope);
         for (const child of value.slice(3)) validateVariables(child, scope);
         return;
@@ -527,7 +537,7 @@ export function validateVariables(
 
 type Binding = Map<string, VariableTypes[keyof VariableTypes]>;
 
-type Domains = { [K in keyof VariableTypes]: VariableTypes[K][] };
+type Domains = { [K in keyof VariableTypes]: VariableTypes[K][] } & { compositionNames: string[] };
 
 // Seules les occurrences libres lient les variables projetées par select.
 function usedVariables(value: unknown, bound: ReadonlySet<string> = new Set(), used = new Set<string>()): Set<string> {
@@ -539,6 +549,7 @@ function usedVariables(value: unknown, bound: ReadonlySet<string> = new Set(), u
         } else if ((value[0] === 'all' || value[0] === 'exists') && value.length === 3 && value[1] && typeof value[1] === 'object' && !Array.isArray(value[1])) {
             visit(value[2], new Set([...bound, ...Object.keys(value[1])]));
         } else if ((value[0] === 'composition' || value[0] === 'phrase') && value.length >= 3) {
+            if (value[0] === "composition") for (const variable of compositionNameVariables(value[2])) visit(variable);
             visit(value[1]); for (const child of value.slice(3)) visit(child);
         } else for (const child of value) visit(child);
     }
@@ -686,7 +697,8 @@ function resolve(
         }
 
         if ((value[0] === "composition" || value[0] === "phrase") && value.length >= 3) {
-            return [value[0], resolve(value[1], binding, projectValues), value[2], ...value.slice(3).map(child => resolve(child, binding, projectValues))];
+            const name = value[0] === "composition" ? resolveCompositionName(value[2], word => resolve(word, binding, projectValues)) : value[2];
+            return [value[0], resolve(value[1], binding, projectValues), name, ...value.slice(3).map(child => resolve(child, binding, projectValues))];
         }
 
         const quoted = ['not', 'and', 'or', '=>', '=', 'contient', 'switchCase'].includes(value[0]);
@@ -703,10 +715,12 @@ function resolve(
 function* bindings(
     names: Variables,
     domains: Domains,
-    parent: Binding = new Map()
+    parent: Binding = new Map(),
+    expression?: unknown
 ): Generator<Binding> {
 
     const entries = Object.entries(names);
+    const nameVariables = usedCompositionNameVariables(expression);
 
     function* visit(
         i: number,
@@ -722,7 +736,7 @@ function* bindings(
 
         const [name, type] = entries[i];
 
-        for (const value of domains[type]) {
+        for (const value of type === "string" && nameVariables.has(name) ? domains.compositionNames : domains[type]) {
 
             const next = new Map(current);
 
@@ -802,11 +816,12 @@ function evaluate(
 
             const ref = resolve(e[1], b);
             const of = resolve(e[3], b);
+            const name = resolveCompositionName(e[2], word => resolve(word, b));
 
             return memoryComposition.some(c =>
 
                 equal(c[1], ref) &&
-                equal(c[2], e[2]) &&
+                equal(c[2], name) &&
                 equal(c[3], of)
             );
         }
@@ -849,7 +864,7 @@ function evaluate(
         case "all":
 
             for (
-                const local of bindings(e[1], d, b)
+                const local of bindings(e[1], d, b, e[2])
             ) {
 
                 if (!evaluate(e[2], local, d, { ...types, ...e[1] })) {
@@ -862,7 +877,7 @@ function evaluate(
         case "exists":
 
             for (
-                const local of bindings(e[1], d, b)
+                const local of bindings(e[1], d, b, e[2])
             ) {
 
                 if (evaluate(e[2], local, d, { ...types, ...e[1] })) {
@@ -908,6 +923,7 @@ export function query<const T extends Variables, const E extends ExpressionBoole
         for (const value of collectCompositions<Composition>(fact)) if (!compositions.some(other => equal(value, other))) compositions.push(value);
     }
     const domains: Domains = {
+        compositionNames: [...new Set([...primitives].filter((value): value is string => typeof value === "string").concat(compositions.flatMap(value => compositionNameWords(value[2]))))],
         Ref: [...memoryRef()], Phrase: phrases, Composition: compositions,
         complements: phrases.map(value => value.slice(3) as Complements).filter((value, i, all) => all.findIndex(other => equal(value, other)) === i),
         string: [...primitives].filter((value): value is string => typeof value === 'string'),
@@ -918,7 +934,7 @@ export function query<const T extends Variables, const E extends ExpressionBoole
     const active = Object.fromEntries(Object.entries(names).filter(([name]) => used.has(name))) as Variables;
     const result: QueryResult<T, E>[] = [];
 
-    for (const b of bindings(active, domains)) {
+    for (const b of bindings(active, domains, new Map(), expression)) {
 
         if (evaluate(expression, b, domains, names)) {
 

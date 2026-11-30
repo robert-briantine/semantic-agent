@@ -55,6 +55,11 @@ export type VariableTypes = {
 export type Variables = Record<string, keyof VariableTypes>;
 export type Variable<T extends Variables> = ["var", keyof T & string];
 
+/** Variable réservée aux composants textuels d’un nom de composition. */
+export type StringVariable<T extends Variables> = Variable<{
+    [K in keyof T as T[K] extends "string" ? K : never]: T[K]
+}>;
+
 export type Element<T extends Variables = {}> =
     | Ref | Expression<T> | Variable<T> | string | number | boolean;
 
@@ -72,7 +77,7 @@ export type Phrase<T extends Variables = {}> = [
 
 /** Composition : nom commun, liste de noms communs ou adjectif seul pour une propriété. */
 export type Composition<T extends Variables = {}> = [
-    "composition", Element<T> | string | number, NomCommun | NomCommun[], Element<T>?
+    "composition", Element<T> | string | number, NomCommun | (NomCommun | StringVariable<T>)[], Element<T>?
 ];
 
 /** Projection du premier élément d’une phrase ou d’une composition. */
@@ -116,6 +121,8 @@ export type Prop<T extends Variables = {}> = ExpressionBoolean<T>;
 export function quantification<const T extends Variables, const E extends ExpressionBoolean<any>>(q: ["all" | "exists", T, E]): ["all" | "exists", T, E] { validateExpressionBoolean(q[2]); return q; }
 
 export type Query<T extends Variables, E extends ExpressionBoolean<NoInfer<T>> = ExpressionBoolean<NoInfer<T>>> = ["select", T, E & VariableScope<T, NoInfer<E>>];
+export type CompositionNameVariableKeys<N> =
+    N extends readonly (infer Word)[] ? Word extends readonly ["var", infer K extends string] ? K : never : never;
 export type UsedVariableKeys<E, Depth extends unknown[] = []> =
     Depth['length'] extends 32 ? string :
     0 extends (1 & E) ? string :
@@ -123,7 +130,8 @@ export type UsedVariableKeys<E, Depth extends unknown[] = []> =
     ExpressionValue<{}> extends E ? string :
     E extends readonly ["var", infer K extends string] ? K :
     E extends readonly ["all" | "exists", infer Local, infer Body] ? string extends keyof Local ? string : Exclude<UsedVariableKeys<Body, [...Depth, unknown]>, keyof Local> :
-    E extends readonly ["composition" | "phrase", infer Subject, unknown, ...infer Arguments] ? UsedVariableKeys<Subject | Arguments[number], [...Depth, unknown]> :
+    E extends readonly ["composition", infer Subject, infer Name, ...infer Arguments] ? CompositionNameVariableKeys<Name> | UsedVariableKeys<Subject | Arguments[number], [...Depth, unknown]> :
+    E extends readonly ["phrase", infer Subject, unknown, ...infer Arguments] ? UsedVariableKeys<Subject | Arguments[number], [...Depth, unknown]> :
     E extends readonly unknown[] ? UsedVariableKeys<E[number], [...Depth, unknown]> : never;
 /** Vérifie les variables libres une fois la portée complète connue (select/query).
  * Les quantificateurs retirent leurs variables locales via UsedVariableKeys.
@@ -188,9 +196,9 @@ export function complements<const E extends Expression<any> | Variable<any>>(exp
     return value;
 }
 
-export function composition<const R extends Element<any> | string | number, const N extends Composition[2]>(ref: R, name: N): ["composition", R, N];
-export function composition<const R extends Element<any> | string | number, const N extends Composition[2], const O extends Element<any> | undefined>(ref: R, name: N, of: O): O extends undefined ? ["composition", R, N] : ["composition", R, N, O];
-export function composition(ref: Element<any> | string | number, name: Composition[2], of?: Element<any>): Composition<any> {
+export function composition<const R extends Element<any> | string | number, const N extends Composition<any>[2]>(ref: R, name: N): ["composition", R, N];
+export function composition<const R extends Element<any> | string | number, const N extends Composition<any>[2], const O extends Element<any> | undefined>(ref: R, name: N, of: O): O extends undefined ? ["composition", R, N] : ["composition", R, N, O];
+export function composition(ref: Element<any> | string | number, name: Composition<any>[2], of?: Element<any>): Composition<any> {
     const expression = normalizeFactTuples<Composition<any>>(of === undefined ? ["composition", ref, name] : ["composition", ref, name, of]);
     validateComplementUsage(expression);
     return expression;

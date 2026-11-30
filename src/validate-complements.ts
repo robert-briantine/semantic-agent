@@ -1,5 +1,6 @@
 import { validateExpressionUsage } from './validate-expressions';
 import { literalProjection } from './subject';
+import { compositionNameVariables } from './composition-names';
 
 const stringComplementError = 'Chaîne interdite comme complément : utilisez une Ref typée avec addMemoryComposition (par exemple objet, "Rapport").';
 
@@ -47,6 +48,10 @@ function validateComplements(value: unknown, scope: Scope = {}): void {
             validateComplements(value[1], scope);
             for (const complement of value.slice(3)) validateComplement(complement, scope);
         } else if (value[0] === 'composition' && value.length >= 3) {
+            for (const variable of compositionNameVariables(value[2])) {
+                const type = variableType(scope, variable[1]);
+                if (type && type !== 'string') throw new Error(`Variable de nom de composition attendue de type string : ${variable[1]} (${type}).`);
+            }
             validateComplements(value[1], scope);
             validateComplements(value[3], scope);
         } else if (value[0] === 'contient' && value.length === 3) {

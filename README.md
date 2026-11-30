@@ -49,6 +49,19 @@ Le prédicat d’une phrase accepte `Verbe | [...Verbe[], Qualificatif] | Verbe[
 
 Le nom d’une composition est un `NomCommun` ou une liste ordonnée `NomCommun[]`, par exemple `composition(ref, ["voiture", "course"])`. Chaque mot d’une liste est contrôlé dans le lexique comme nom commun ; une liste vide ou un mot inconnu est refusé. Un prédicat simple peut aussi être un adjectif connu, comme `composition(ref, "vérifiable")`, pour exprimer une propriété séparée. La liste entière est comparée exactement : `"voiture"`, `["voiture"]`, `["voiture", "course"]` et `["course", "voiture"]` sont distincts. Une propriété s’exprime séparément, par exemple `and(composition(ref, ["voiture", "course"]), composition(ref, "rapide"))`. Pour enregistrer ces deux faits, appeler deux fois `addMemoryComposition` ; `and` construit seulement la condition de recherche. Les anciens couples ne désignent plus un nom et un qualificatif : ils sont conservés comme listes à la migration ; les scripts et données utilisant un qualificatif doivent être adaptés explicitement.
 
+Dans une requête, les composants d’un nom composé peuvent être des variables `string` :
+
+```ts
+const ref = new Ref();
+addMemoryComposition(ref, ["ensemble", "voiture"]);
+const r = query(select({ r: "Ref", s: "string" },
+    composition(variable("r"), ["ensemble", variable("s")])
+));
+// r = [{ r: ref, s: "voiture" }]
+```
+
+La longueur et l’ordre de la liste restent exacts ; chaque variable représente un seul mot à sa position. Une variable répétée impose le même mot aux positions concernées. Ces variables parcourent les valeurs textuelles habituelles et les mots des compositions mémorisées, y compris imbriquées : aucun enregistrement séparé de `"voiture"` comme valeur primitive n’est nécessaire. Cet ajout au domaine ne concerne que les variables utilisées dans un composant de nom, dans leur portée ; les autres variables `string` gardent leur domaine habituel. TypeScript/Monaco et les moteurs contrôlent les portées et le type `string`. Les insertions de faits exigent toujours des noms concrets ; les variables libres sont refusées. Les noms littéraux comme `["var", "course"]` restent des mots : seul un tuple variable explicitement imbriqué, comme `["ensemble", ["var", "s"]]`, décrit un paramètre.
+
 Les expressions se répartissent en deux catégories :
 
 - `ExpressionBoolean<T>` : booléens, `not`, `and`, `or`, `implies`, `switchCase`, `eq`, `contient`, `phrase`, `composition`, `all` et `exists`. Les opérateurs logiques, les branches de `switchCase`, les quantificateurs et les conditions de `select`/`query` exigent ce type.

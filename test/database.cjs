@@ -249,6 +249,39 @@ test('API : complements accessible sans import, couples et valeurs typées, erre
     assert.deepEqual((await query('SELECT * FROM phrases ORDER BY id')).rows, rows);
 });
 
+test('API : variables string dans les composants du nom, sans valeurs primitives préalables', async t => {
+    const { request, query } = await startServer(t);
+    const response = await request('/api/execute', { mode: 'write', code: `
+        const ref = new Ref();
+        addMemoryComposition(ref,["ensemble","voiture"]);
+        const r = query(select({r:"Ref",s:"string"},composition(variable("r"),["ensemble",variable("s")])));
+        print(r);
+        print(query(["select",{r:"Ref",s:"string"},["composition",variable("r"),["ensemble",variable("s")]]]));
+        print(query(select({text:"string"},eq(variable("text"),variable("text")))));
+    ` });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.output[0][0].length, 1);
+    assert.equal(result.output[0][0][0].s, 'voiture');
+    assert.equal(typeof result.output[0][0][0].r.id, 'string');
+    assert.deepEqual(result.output[1], result.output[0]);
+    assert.deepEqual(result.output[2], [[]]);
+    const rows = (await query('SELECT * FROM compositions ORDER BY id')).rows;
+    assert.deepEqual((await query("SELECT value FROM primitive_values WHERE type='string'")).rows, []);
+    const read = await request('/api/execute', { mode: 'read', code: 'print(query(select({r:"Ref",s:"string"},composition(variable("r"),["ensemble",variable("s")]))));' });
+    assert.equal(read.status, 200);
+    assert.deepEqual((await read.json()).output[0], result.output[0]);
+    for (const [code, error] of [
+        ['const ref=new Ref();addMemoryComposition(ref,["ensemble",variable("s")]);', /Variable non déclarée/],
+        ['const ref=new Ref();addMemoryComposition(ref,["ensemble","voiture"]);print(query(select({r:"Ref",s:"number"},composition(variable("r"),["ensemble",variable("s")]))));', /type string/]
+    ]) {
+        const refused = await request('/api/execute', { mode: 'write', code });
+        assert.equal(refused.status, 400);
+        assert.match((await refused.json()).error, error);
+    }
+    assert.deepEqual((await query('SELECT * FROM compositions ORDER BY id')).rows, rows);
+});
+
 test('SQLite : une requête lente est interrompue et le serveur reste disponible', async t => {
     const { request, query } = await startServer(t);
     const slow = query('WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n;');

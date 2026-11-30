@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import french from './lexicon/french.json';
 import links from './lexicon/prepositions.json';
+import { isNameVariable } from './composition-names';
 
 export const vocabularyTables = ['lexique'] as const;
 export type WordKind = 'verbe' | 'nom' | 'adjectif' | 'preposition';
@@ -76,7 +77,7 @@ function checkName(kind: 'verbe' | 'nom', value: unknown, known: WordLookup): vo
     if (kind === 'nom') {
         if (Array.isArray(value)) {
             if (!value.length) throw new Error('Nom composé invalide : la liste de noms communs ne peut pas être vide.');
-            for (const word of value) checkWord('nom', word, known);
+            for (const word of value) if (!isNameVariable(word)) checkWord('nom', word, known);
         } else checkCompositionWord(value, known);
         return;
     }

@@ -1,4 +1,5 @@
 import { validateExpressionBoolean } from './validate-expressions';
+import { compositionNameVariables, isNameVariable, usedCompositionNameVariables } from './composition-names';
 import { DatabaseSync } from 'node:sqlite';
 import { Ref, phrase, composition, Element, Complements, Query, QueryResult, Variables } from './structure-langage';
 import type { Phrase, Composition } from './structure-langage';
@@ -63,6 +64,7 @@ export function validateVariables(x:unknown, scope=new Set<string>()):void {
         else if ((x[0]==='all'||x[0]==='exists') && x.length===3 && x[1] && typeof x[1]==='object' && !Array.isArray(x[1])) {
             validateVariables(x[2],new Set([...scope,...Object.keys(x[1])]));
         } else if ((x[0]==='composition'||x[0]==='phrase') && x.length>=3) {
+            if(x[0]==='composition')for(const variable of compositionNameVariables(x[2]))validateVariables(variable,scope);
             validateVariables(x[1],scope);for(const child of x.slice(3))validateVariables(child,scope);
         } else for (const e of x) validateVariables(e,scope);
     }
@@ -113,12 +115,20 @@ class Compiler {
         const [text,isList]=phraseNameParts(name);
         return `${alias}.name=${this.rawParam(text)} AND ${alias}.name_is_list=${isList}`;
     }
-    compositionPredicate(name:Composition[2]):string {
-        const [text,isList]=compositionNameParts(name);
+    compositionPredicate(name:Composition<any>[2],scope:Scope):string {
+        if(Array.isArray(name)&&compositionNameVariables(name).length) {
+            return `c.name=${this.compositionNameTerm(name,scope)} AND c.name_is_list=1`;
+        }
+        const [text,isList]=compositionNameParts(name as Composition[2]);
         return `c.name=${this.rawParam(text)} AND c.name_is_list=${isList}`;
     }
-    domains(names:Variables,parent:Scope):{scope:Scope,from:string[]} {
+    compositionNameTerm(name:unknown,scope:Scope,projectValues=true):string {
+        if(!Array.isArray(name))return this.param(name);
+        return `json_array(${name.map(word=>`json(${isNameVariable(word)?this.term(word,scope,projectValues):this.param(word)})`).join(',')})`;
+    }
+    domains(names:Variables,parent:Scope,expression:unknown):{scope:Scope,from:string[]} {
         const scope=new Map(parent),from:string[]=[];
+        const nameVariables=usedCompositionNameVariables(expression);
         for(const [name,type] of Object.entries(names)) {
             let domain:string;
             switch(type) {
@@ -127,7 +137,10 @@ class Compiler {
                 case 'Composition':domain='compositions';break;
                 case 'complements':domain='(SELECT id AS idPhrase, complements AS value FROM phrases)';break;
                 case 'string':case 'number':case 'boolean':
-                    domain=`(SELECT value FROM primitive_values WHERE type='${type}')`;break;
+                    domain=type==='string'&&nameVariables.has(name)?`(SELECT value FROM primitive_values WHERE type='string'
+                        UNION SELECT json_quote(n.value) AS value FROM compositions c,
+                        json_each(CASE WHEN c.name_is_list=1 THEN c.name ELSE json_array(c.name) END) n WHERE n.type='text')`
+                        :`(SELECT value FROM primitive_values WHERE type='${type}')`;break;
                 default:throw new Error('Type de variable invalide');
             }
             const a='d'+this.serial++; from.push(domain+' '+a);scope.set(name,{value:a+'.value',type,phraseId:type==='complements'?a+'.idPhrase':undefined});
@@ -152,7 +165,8 @@ class Compiler {
                 return `COALESCE(CASE WHEN json_extract(${target},'$[0]') ${kinds} THEN (${target} -> '$[${index}]') END,${this.param(undefined)})`;
             }
             if((x[0]==='composition'||x[0]==='phrase')&&x.length>=3) {
-                const terms=[this.param(x[0]),this.term(x[1],s,projectValues),this.param(x[2]),...x.slice(3).map((child:any)=>this.term(child,s,projectValues))];
+                const name=x[0]==='composition'?this.compositionNameTerm(x[2],s,projectValues):this.param(x[2]);
+                const terms=[this.param(x[0]),this.term(x[1],s,projectValues),name,...x.slice(3).map((child:any)=>this.term(child,s,projectValues))];
                 return `json_array(${terms.map(term=>`json(${term})`).join(',')})`;
             }
             if((x[0]==='all'||x[0]==='exists')&&x.length===3&&x[1]&&typeof x[1]==='object'&&!Array.isArray(x[1])) {
@@ -176,7 +190,7 @@ class Compiler {
                 return `(CASE ${cases} ELSE ${this.expr(e[2],s)} END)`;
             }
             case '=':return `(${this.term(e[1],s)} = ${this.term(e[2],s)})`;
-            case 'composition':return `EXISTS (SELECT 1 FROM compositions c WHERE c.owner_type IS NULL AND ${this.compositionPredicate(e[2])} AND c.ref=${this.term(e[1],s)} AND c.of_value=${this.term(e[3],s)})`;
+            case 'composition':return `EXISTS (SELECT 1 FROM compositions c WHERE c.owner_type IS NULL AND ${this.compositionPredicate(e[2],s)} AND c.ref=${this.term(e[1],s)} AND c.of_value=${this.term(e[3],s)})`;
             case 'phrase':{
                 const binding=e.length===4 && Array.isArray(e[3]) && e[3][0]==='var' && e[3].length===2 ? s.get(e[3][1]) : undefined;
                 return `EXISTS (SELECT 1 FROM phrases f WHERE f.owner_type IS NULL AND ${this.predicate('f',e[2])} AND f.subject=${this.term(e[1],s)} AND f.complements=${this.term(binding?.type==='complements'?e[3]:e.slice(3),s)})`;
@@ -205,7 +219,7 @@ class Compiler {
                 const list=Array.isArray(e[1])&&e[1][0]==='complements'?`(CASE WHEN json_type(${target})='array' THEN ${target} ELSE '[]' END)`:target;
                 return `EXISTS (SELECT 1 FROM json_each(${list}) ${a} WHERE (${list} -> ('$[' || ${a}.key || ']'))=${this.term(e[2],s)})`;
             }
-            case 'all':case 'exists':{const d=this.domains(e[1],s);const from=d.from.length?' FROM '+d.from.join(', '):'';return `${e[0]==='all'?'NOT ':''}EXISTS (SELECT 1${from} WHERE ${e[0]==='all'?'NOT ':''}${this.expr(e[2],d.scope)})`;}
+            case 'all':case 'exists':{const d=this.domains(e[1],s,e[2]);const from=d.from.length?' FROM '+d.from.join(', '):'';return `${e[0]==='all'?'NOT ':''}EXISTS (SELECT 1${from} WHERE ${e[0]==='all'?'NOT ':''}${this.expr(e[2],d.scope)})`;}
             default:throw new Error('Opérateur inconnu');
         }
     }
@@ -214,7 +228,7 @@ class Compiler {
         for(const type of Object.values(names)) if(!['Ref','Phrase','Composition','string','number','boolean','complements'].includes(type as string)) throw new Error('Type de variable invalide');
         const used=usedVariables(e);
         const active=Object.fromEntries(Object.entries(names).filter(([name])=>used.has(name))) as Variables;
-        const d=this.domains(active,new Map());
+        const d=this.domains(active,new Map(),e);
         const columns=Object.keys(names).map((name,i)=>`${d.scope.get(name)?.value??this.param(undefined)} AS c${i}`).join(',')||'1 AS dummy';
         const sql=`SELECT DISTINCT ${columns}${d.from.length?' FROM '+d.from.join(', '):''} WHERE ${this.expr(e,d.scope)}`;
         return {sql,params:this.params};

@@ -75,6 +75,13 @@
                 </tbody></table></div>
                 <p>Les colonnes séparées permettent de rechercher les faits avec <code>composition(...)</code>. La colonne <code>value</code> conserve le tuple <code>Composition</code>. Le nom accepte une chaîne ou une liste non vide de noms communs : tous les mots sont contrôlés dans le lexique et la liste entière est comparée dans l’ordre. Un adjectif connu peut aussi être utilisé comme prédicat simple, par exemple <code>composition(ref, "vérifiable")</code>. Une propriété est un autre fait sur la même référence, par exemple <code>and(composition(ref, ["voiture", "course"]), composition(ref, "rapide"))</code>. Chaque fait doit être enregistré séparément avec <code>addMemoryComposition</code>. Le helper <code>composition(ref, name, of?)</code> remplace la classe et l’ancien helper <code>est</code>.</p>
                 <p>Les compositions imbriquées sont également stockées : <code>owner_type</code> et <code>owner_id</code> désignent leur contenant (<code>composition</code> ou <code>phrase</code>), et valent SQL NULL pour une affirmation indépendante. Les conditions <code>composition(...)</code> et <code>memoryComposition()</code> ne considèrent que les affirmations indépendantes ; le domaine <code>"Composition"</code> inclut tous les tuples. Une suppression du contenant nettoie les lignes dépendantes. Les anciennes représentations sont migrées en conservant les identifiants et les contextes.</p>
+                <p>Dans une requête, une liste peut contenir des variables <code>string</code>, par exemple <code>composition(variable("r"), ["ensemble", variable("s")])</code>. Chaque variable occupe une position exacte : l’ordre et la longueur restent comparés. Les variables employées dans ces positions parcourent aussi les mots des compositions enregistrées, sans modifier le domaine des autres variables textuelles ni la table <code>primitive_values</code>. Les insertions de faits exigent des noms concrets.</p>
+                <pre><code>const ref = new Ref();
+addMemoryComposition(ref, ["ensemble", "voiture"]);
+print(query(select({ r: "Ref", s: "string" },
+    composition(variable("r"), ["ensemble", variable("s")])
+)));
+// [{ r: ref, s: "voiture" }]</code></pre>
                 <p>Index : <code>comp_lookup(name, name_is_list, ref, of_value)</code>, <code>comp_reverse(name, name_is_list, of_value, ref)</code> et <code>composition_owner(owner_type, owner_id)</code>.</p>
             </section>
 
